@@ -1,4 +1,4 @@
-import { AlertCircle, Check, Eye, EyeOff } from 'lucide-react';
+import { AlertCircle, Check, ChevronDown, Eye, EyeOff } from 'lucide-react';
 import type { ComponentProps, ReactNode } from 'react';
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
@@ -13,7 +13,7 @@ const inputClasses = (hasError: boolean): string =>
             : 'border-hairline hover:border-espresso/30 focus:border-espresso/60 focus:shadow-[0_0_0_3px_rgb(180_83_42/0.12)]',
     );
 
-function FieldError({ id, message }: { id: string; message?: string }) {
+export function FieldError({ id, message }: { id: string; message?: string }) {
     if (!message) {
         return null;
     }
@@ -159,5 +159,84 @@ export function CheckField({
             </span>
             {label}
         </label>
+    );
+}
+
+export function SelectField({
+    id,
+    label,
+    error,
+    options,
+    placeholder,
+    className,
+    ...props
+}: Omit<ComponentProps<'select'>, 'id'> & {
+    id: string;
+    label: string;
+    error?: string;
+    options: Array<{ value: string; label: string }>;
+    placeholder?: string;
+}) {
+    return (
+        <FieldShell id={id} label={label} error={error}>
+            <div className="relative">
+                <select
+                    {...props}
+                    id={id}
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? `${id}-error` : undefined}
+                    className={cn(
+                        inputClasses(Boolean(error)),
+                        'appearance-none pr-10',
+                        className,
+                    )}
+                >
+                    {placeholder && (
+                        <option value="" disabled>
+                            {placeholder}
+                        </option>
+                    )}
+                    {options.map((option) => (
+                        <option key={option.value} value={option.value}>
+                            {option.label}
+                        </option>
+                    ))}
+                </select>
+                <ChevronDown
+                    className="pointer-events-none absolute top-1/2 right-4 size-4 -translate-y-1/2 text-umber/70"
+                    aria-hidden="true"
+                />
+            </div>
+        </FieldShell>
+    );
+}
+
+export function TextAreaField({
+    id,
+    label,
+    error,
+    aside,
+    className,
+    ...props
+}: Omit<ComponentProps<'textarea'>, 'id'> & {
+    id: string;
+    label: string;
+    error?: string;
+    aside?: ReactNode;
+}) {
+    return (
+        <FieldShell id={id} label={label} error={error} aside={aside}>
+            <textarea
+                {...props}
+                id={id}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? `${id}-error` : undefined}
+                className={cn(
+                    inputClasses(Boolean(error)),
+                    'h-auto min-h-28 resize-y py-3 leading-relaxed',
+                    className,
+                )}
+            />
+        </FieldShell>
     );
 }
