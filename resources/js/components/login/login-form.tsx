@@ -1,6 +1,5 @@
 import { Form, Link } from '@inertiajs/react';
 import type { CSSProperties } from 'react';
-import PasskeyVerify from '@/components/passkey-verify';
 import { SiteButton, SiteLink } from '@/components/site/site-button';
 import {
     CheckField,
@@ -54,11 +53,6 @@ export default function LoginForm({ status, canResetPassword }: Props) {
                     {status}
                 </p>
             )}
-
-            {/* Renders nothing where the browser has no passkey support. */}
-            <div className="-mb-2 [--color-background:var(--color-canvas)] [--color-border:var(--color-hairline)] [--color-foreground:var(--color-espresso)] [--color-input:var(--color-hairline)] [--color-muted-foreground:var(--color-umber)] empty:hidden">
-                <PasskeyVerify />
-            </div>
 
             <Form
                 {...store.form()}

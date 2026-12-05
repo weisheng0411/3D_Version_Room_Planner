@@ -23,6 +23,13 @@ class DashboardTest extends TestCase
             ->assertRedirect(route('customer.dashboard'));
     }
 
+    public function test_users_with_unverified_emails_can_reach_their_dashboard()
+    {
+        $this->actingAs(User::factory()->unverified()->create())
+            ->get(route('customer.dashboard'))
+            ->assertOk();
+    }
+
     public function test_providers_are_sent_to_the_provider_dashboard()
     {
         $this->actingAs(User::factory()->provider()->create())

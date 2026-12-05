@@ -1,18 +1,11 @@
-import { Form, Head, Link, usePage } from '@inertiajs/react';
+import { Form, Head, usePage } from '@inertiajs/react';
 import ProfileController from '@/actions/App/Http/Controllers/Settings/ProfileController';
 import DeleteUser from '@/components/delete-user';
 import Heading from '@/components/heading';
 import { SiteButton } from '@/components/site/site-button';
 import { TextField } from '@/components/site/site-field';
-import { send } from '@/routes/verification';
 
-export default function Profile({
-    mustVerifyEmail,
-    status,
-}: {
-    mustVerifyEmail: boolean;
-    status?: string;
-}) {
+export default function Profile() {
     const { auth } = usePage().props;
 
     return (
@@ -60,30 +53,6 @@ export default function Profile({
                                     {auth.user.role}
                                 </span>
                             </p>
-
-                            {mustVerifyEmail &&
-                                auth.user.email_verified_at === null && (
-                                    <p className="text-sm text-umber">
-                                        Your email address is unverified.{' '}
-                                        <Link
-                                            href={send()}
-                                            as="button"
-                                            className="text-espresso underline decoration-espresso/30 underline-offset-4 hover:text-brand"
-                                        >
-                                            Re-send the verification email.
-                                        </Link>
-                                        {status ===
-                                            'verification-link-sent' && (
-                                            <span
-                                                role="status"
-                                                className="mt-2 block font-medium text-brand-strong"
-                                            >
-                                                A new verification link has been
-                                                sent to your email address.
-                                            </span>
-                                        )}
-                                    </p>
-                                )}
 
                             <div className="flex items-center gap-4">
                                 <SiteButton
