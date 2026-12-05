@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\DesignBudget;
 use App\Exceptions\AiServiceException;
 use App\Models\DesignProject;
 use App\Models\Product;
@@ -26,7 +27,7 @@ class RoomDesignAdvisor
 
     /**
      * @param  array{length: float, width: float, height: float}  $room
-     * @param  array{style: ?string, colours: array<int, string>, required_products: array<int, int>, condition: string, needs: array<int, string>}  $preferences
+     * @param  array{style: ?string, colours: array<int, string>, condition: string, budget: DesignBudget}  $preferences
      * @param  array<int, array{product_id: int, x: float, z: float, rotation: float, scale_x: float, scale_z: float}>  $existingPieces
      * @return array{options: array<int, array<string, mixed>>, missing_information: array<int, string>}
      *
@@ -34,10 +35,10 @@ class RoomDesignAdvisor
      */
     public function suggest(DesignProject $project, array $room, array $preferences, array $existingPieces): array
     {
-        $catalogue = $this->catalogue($preferences['condition'], $preferences['required_products']);
+        $catalogue = $this->catalogue($preferences['condition'], $preferences['budget']);
 
         if ($catalogue->isEmpty()) {
-            throw new AiServiceException('No published furniture with a 3D model matches these preferences yet.');
+            throw new AiServiceException('No published furniture with a 3D model matches this condition and budget yet. Try another condition or a higher budget.');
         }
 
         $existing = $this->existingFootprints($existingPieces);
@@ -54,7 +55,7 @@ class RoomDesignAdvisor
             'options' => collect($answer['options'] ?? [])
                 ->filter(fn ($option) => is_array($option))
                 ->take(3)
-                ->map(fn (array $option) => $this->checkOption($option, $catalogue, $existing, $existingTotal, $room, $project->budget, $preferences['required_products']))
+                ->map(fn (array $option) => $this->checkOption($option, $catalogue, $existing, $existingTotal, $room, $preferences['budget']))
                 ->values()
                 ->all(),
             'missing_information' => collect($answer['missing_information'] ?? [])
@@ -65,19 +66,18 @@ class RoomDesignAdvisor
     }
 
     /**
-     * Published products that can be placed in 3D, keyed by id. The pieces
-     * the customer picked are always included, whatever the condition filter.
+     * Published products that can be placed in 3D, keyed by id, filtered
+     * before the AI sees them: the chosen condition, and no single piece
+     * dearer than the whole budget.
      *
-     * @param  array<int, int>  $requiredProducts
      * @return Collection<int, Product>
      */
-    protected function catalogue(string $condition, array $requiredProducts): Collection
+    protected function catalogue(string $condition, DesignBudget $budget): Collection
     {
         return Product::published()
             ->whereNotNull('model_path')
-            ->when($condition !== 'any', fn ($query) => $query->where(
-                fn ($query) => $query->where('condition', $condition)->orWhereIn('id', $requiredProducts),
-            ))
+            ->when($condition !== 'any', fn ($query) => $query->where('condition', $condition))
+            ->when($budget->maximum() !== null, fn ($query) => $query->where('price', '<=', $budget->maximum()))
             ->orderBy('category')
             ->get()
             ->keyBy('id');
@@ -125,10 +125,9 @@ class RoomDesignAdvisor
      * @param  Collection<int, Product>  $catalogue
      * @param  Collection<int, array{product_id: int, name: string, category: string, price: float, x: float, z: float, rotation: float, length: float, width: float, half_x: float, half_z: float}>  $existing
      * @param  array{length: float, width: float, height: float}  $room
-     * @param  array<int, int>  $requiredProducts
      * @return array<string, mixed>
      */
-    protected function checkOption(array $option, Collection $catalogue, Collection $existing, float $existingTotal, array $room, ?float $budget, array $requiredProducts): array
+    protected function checkOption(array $option, Collection $catalogue, Collection $existing, float $existingTotal, array $room, DesignBudget $budget): array
     {
         $warnings = [];
         $chosen = [];
@@ -147,14 +146,6 @@ class RoomDesignAdvisor
                 'spot' => is_string($item['spot'] ?? null) ? $item['spot'] : null,
                 'reason' => Str::limit($this->text($item['reason'] ?? ''), 300),
             ];
-        }
-
-        $alreadyChosen = collect($chosen)->map(fn (array $choice) => $choice['product']->id);
-
-        foreach ($requiredProducts as $productId) {
-            if (! $alreadyChosen->contains($productId) && $catalogue->has($productId)) {
-                $chosen[] = ['product' => $catalogue->get($productId), 'spot' => null, 'reason' => 'You asked for this piece.'];
-            }
         }
 
         $positions = $this->planner->place(
@@ -200,9 +191,11 @@ class RoomDesignAdvisor
 
         $newItemsTotal = round(collect($items)->sum('price'), 2);
         $total = round($existingTotal + $newItemsTotal, 2);
+        $limit = $budget->maximum();
+        $isOverBudget = $limit !== null && $newItemsTotal > $limit;
 
-        if ($budget !== null && $total > $budget) {
-            $warnings[] = 'Over your budget by RM '.number_format($total - $budget, 2).', using the listed prices.';
+        if ($isOverBudget) {
+            $warnings[] = 'The new furniture is over your '.$budget->label().' budget by RM '.number_format($newItemsTotal - $limit, 2).', using the listed prices.';
         }
 
         return [
@@ -215,9 +208,10 @@ class RoomDesignAdvisor
                 'new_items' => $newItemsTotal,
                 'existing_items' => $existingTotal,
                 'total' => $total,
-                'budget' => $budget,
-                'remaining' => $budget === null ? null : round($budget - $total, 2),
-                'is_over_budget' => $budget !== null && $total > $budget,
+                'budget' => $limit,
+                'budget_label' => $budget->label(),
+                'remaining' => $limit === null ? null : round($limit - $newItemsTotal, 2),
+                'is_over_budget' => $isOverBudget,
             ],
             'warnings' => array_values(array_unique($warnings)),
         ];
@@ -231,12 +225,11 @@ class RoomDesignAdvisor
         Your job: propose 2 or 3 distinct furniture layouts for one room, for example a budget-saving option, a balanced option and a more comfortable option. The customer compares them and picks one.
 
         Rules:
-        - Only use products from the catalogue in the request, by their product_id. Never invent products, prices, sizes, suppliers or links.
-        - Every option must include each product in must_include_product_ids: the customer picked those pieces themselves.
+        - Only use products from the catalogue in the request, by their product_id. Never invent products, prices, sizes, suppliers or links. The catalogue is already filtered to the customer's condition and budget.
         - Furniture already in the room is locked: it stays where it is and still counts as part of the room (for example an existing desk can get a chair).
-        - Respect the budget: the sum of price_myr of the items you add must stay within budget_left_for_new_furniture_myr. Add up the prices before you answer. Never say an option is within budget unless that sum really is. If the picked items alone go over, still propose the cheapest sensible option and say plainly in the concept that it is over budget and by roughly how much.
+        - Respect the budget for new furniture: the sum of price_myr of the items you add must not exceed new_furniture_budget.max_myr when it is set, and should come close to new_furniture_budget.min_myr when that is set (the customer is happy to spend at least that much). Add up the prices before you answer. Never say an option is within budget unless that sum really is.
         - Do not overfill the room: compare the furniture's floor area with the room's and leave plenty of floor to walk on. Fewer, well-chosen pieces beat a crowded room.
-        - Match the style and colours using the product names and descriptions; if the catalogue lacks a fitting product, say so in missing_information instead of guessing.
+        - Match the style and colours using the product names, brands and descriptions. Prefer pieces whose words fit; when no colour is given, any colour is fine. If the catalogue lacks pieces that fit the style or colours, still give the closest options and say so in missing_information instead of guessing.
         - Write short, plain explanations a customer understands.
 
         You do not give coordinates. For each item choose a spot and the application works out the exact position, flush against walls and without overlaps:
@@ -251,7 +244,7 @@ class RoomDesignAdvisor
 
     /**
      * @param  array{length: float, width: float, height: float}  $room
-     * @param  array{style: ?string, colours: array<int, string>, required_products: array<int, int>, condition: string, needs: array<int, string>}  $preferences
+     * @param  array{style: ?string, colours: array<int, string>, condition: string, budget: DesignBudget}  $preferences
      * @param  Collection<int, Product>  $catalogue
      * @param  Collection<int, array{product_id: int, name: string, category: string, price: float, x: float, z: float, rotation: float, length: float, width: float, half_x: float, half_z: float}>  $existing
      */
@@ -264,15 +257,15 @@ class RoomDesignAdvisor
                 'width_m' => $room['width'],
                 'height_m' => $room['height'],
             ],
-            'budget_myr' => $project->budget,
-            'budget_already_used_by_existing_furniture_myr' => round($existing->sum('price'), 2),
-            'budget_left_for_new_furniture_myr' => $project->budget === null ? null : round($project->budget - $existing->sum('price'), 2),
+            'new_furniture_budget' => [
+                'label' => $preferences['budget']->label(),
+                'min_myr' => $preferences['budget']->minimum(),
+                'max_myr' => $preferences['budget']->maximum(),
+            ],
             'preferences' => [
                 'style' => $preferences['style'],
-                'colours' => $preferences['colours'],
-                'must_include_product_ids' => $preferences['required_products'],
+                'colours' => $preferences['colours'] === [] ? 'No preference' : $preferences['colours'],
                 'product_condition' => $preferences['condition'],
-                'practical_needs' => $preferences['needs'],
             ],
             'existing_locked_furniture' => $existing->map(fn (array $piece) => [
                 'product_id' => $piece['product_id'],

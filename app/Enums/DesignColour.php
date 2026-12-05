@@ -3,30 +3,33 @@
 namespace App\Enums;
 
 /**
- * Colour themes a customer can ask the AI design assistant for.
+ * Colours a customer can ask the AI design assistant for. Several may be
+ * picked; "No preference" stands alone and means any colour.
  */
 enum DesignColour: string
 {
-    case CreamBeige = 'cream_beige';
     case White = 'white';
-    case Grey = 'grey';
-    case WoodTones = 'wood_tones';
     case Black = 'black';
+    case Grey = 'grey';
+    case Beige = 'beige';
+    case Brown = 'brown';
+    case NaturalWood = 'natural_wood';
     case Green = 'green';
     case Blue = 'blue';
-    case Pastel = 'pastel';
+    case NoPreference = 'no_preference';
 
     public function label(): string
     {
         return match ($this) {
-            self::CreamBeige => 'Cream and beige',
             self::White => 'White',
-            self::Grey => 'Grey',
-            self::WoodTones => 'Wood tones',
             self::Black => 'Black',
-            self::Green => 'Earthy green',
-            self::Blue => 'Navy blue',
-            self::Pastel => 'Pastel',
+            self::Grey => 'Grey',
+            self::Beige => 'Beige',
+            self::Brown => 'Brown',
+            self::NaturalWood => 'Natural Wood',
+            self::Green => 'Green',
+            self::Blue => 'Blue',
+            self::NoPreference => 'No Preference',
         };
     }
 }

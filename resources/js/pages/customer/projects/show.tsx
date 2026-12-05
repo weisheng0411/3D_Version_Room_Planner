@@ -818,7 +818,6 @@ export default function ShowProject({
                 roomSize={roomSize}
                 pieces={pieces}
                 choices={designChoices}
-                products={catalog.filter((product) => product.model_url)}
                 onApply={applyDesign}
             />
             <ProductDetailDialog
