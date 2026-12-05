@@ -290,9 +290,9 @@ export default function ProductForm({
                         <div className="grid grid-cols-3 gap-3">
                             {(
                                 [
-                                    ['length_m', 'Length'],
-                                    ['width_m', 'Width'],
-                                    ['height_m', 'Height'],
+                                    ['length_m', 'Length (m)'],
+                                    ['width_m', 'Width (m)'],
+                                    ['height_m', 'Height (m)'],
                                 ] as const
                             ).map(([field, label]) => (
                                 <TextField

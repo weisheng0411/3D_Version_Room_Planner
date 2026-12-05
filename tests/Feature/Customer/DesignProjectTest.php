@@ -220,7 +220,8 @@ class DesignProjectTest extends TestCase
                 'conflict_count' => 1,
                 'thumbnail' => 'data:image/png;base64,'.base64_encode(UploadedFile::fake()->image('room.png', 8, 6)->getContent()),
             ])
-            ->assertSessionHasNoErrors();
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('customer.projects.index'));
 
         $project->refresh()->load('items.product');
         $this->assertCount(2, $project->items);

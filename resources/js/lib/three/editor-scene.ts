@@ -1,5 +1,6 @@
 import {
     ACESFilmicToneMapping,
+    Box3,
     BoxGeometry,
     BufferGeometry,
     Color,
@@ -307,6 +308,26 @@ export class EditorScene {
             distance * 0.85,
         );
         this.orbit.maxDistance = distance * 4;
+        this.orbit.update();
+    }
+
+    /**
+     * Turn the view onto one piece: the camera keeps its angle and distance
+     * and moves with the orbit target to the piece's centre.
+     */
+    focusPiece(key: string): void {
+        const piece = this.pieces.get(key);
+
+        if (!piece) {
+            return;
+        }
+
+        const centre = new Box3()
+            .setFromObject(piece.pivot)
+            .getCenter(new Vector3());
+        const offset = centre.sub(this.orbit.target);
+        this.orbit.target.add(offset);
+        this.camera.position.add(offset);
         this.orbit.update();
     }
 

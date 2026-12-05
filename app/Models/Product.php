@@ -134,6 +134,17 @@ class Product extends Model
         }
     }
 
+    /**
+     * Store a .glb model generated from a photo. The product has no model yet.
+     */
+    public function storeGeneratedModel(string $glb): void
+    {
+        $path = $this->filesDirectory().'/'.Str::uuid().'.glb';
+        app(PublicMedia::class)->put($path, $glb);
+
+        $this->update(['model_path' => $path]);
+    }
+
     public function photoUrl(): ?string
     {
         $media = app(PublicMedia::class);

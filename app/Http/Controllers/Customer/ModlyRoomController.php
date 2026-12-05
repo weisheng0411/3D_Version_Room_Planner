@@ -2,16 +2,18 @@
 
 namespace App\Http\Controllers\Customer;
 
+use App\Enums\RoomSource;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Customer\GenerateRoomRequest;
 use App\Models\DesignProject;
 use App\Services\ModlyService;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
 use Inertia\Response;
+use Throwable;
 
 class ModlyRoomController extends Controller
 {
@@ -30,57 +32,37 @@ class ModlyRoomController extends Controller
     }
 
     /**
-     * Generate a 3D room from an uploaded 2D image.
+     * Generate a 3D room from the photo and start a project in it.
      */
-    public function generate(Request $request): RedirectResponse
+    public function generate(GenerateRoomRequest $request): RedirectResponse
     {
-        Gate::authorize('create', DesignProject::class);
-
-        $validated = $request->validate([
-            'image' => ['required', 'file', 'image', 'max:10240'],
-            'name' => ['required', 'string', 'max:120'],
-            'budget' => ['nullable', 'numeric', 'min:0', 'decimal:0,2'],
-        ]);
+        set_time_limit($this->modly->timeout() + 60);
 
         try {
-            $outputUrl = $this->modly->generateAndWait(
+            $glb = $this->modly->generateModel(
                 $request->file('image'),
-                modelId: $validated['model_id'] ?? null,
-                collection: 'RoomFit User Rooms'
+                modelId: $request->validated('model_id'),
+                collection: 'RoomFit User Rooms',
             );
+        } catch (Throwable $exception) {
+            Log::warning('Modly room generation failed.', ['exception' => $exception]);
+            Inertia::flash('toast', ['type' => 'error', 'message' => 'Room generation failed: '.$exception->getMessage()]);
 
-            // Download the generated .glb
-            $glbContents = $this->modly->client()->get($outputUrl)->body();
-
-            // Store it
-            $filename = 'modly-room-' . Str::uuid() . '.glb';
-            $path = "projects/room-generated/{$filename}";
-            Storage::disk('public')->put($path, $glbContents);
-
-            // Create the project with uploaded room
-            $project = $request->user()->designProjects()->create([
-                'name' => $validated['name'],
-                'room_source' => 'upload',
-                'room_model_path' => $path,
-                'room_length_m' => null,
-                'room_width_m' => null,
-                'room_height_m' => null,
-                'budget' => $validated['budget'],
-            ]);
-
-            Inertia::flash('toast', [
-                'type' => 'success',
-                'message' => '3D room generated! You can now add furniture to it.',
-            ]);
-
-            return to_route('customer.projects.show', $project);
-        } catch (\Throwable $e) {
-            Inertia::flash('toast', [
-                'type' => 'error',
-                'message' => 'Room generation failed: ' . $e->getMessage(),
-            ]);
-
-            return back()->withInput();
+            return back();
         }
+
+        $project = DB::transaction(function () use ($request, $glb) {
+            $project = $request->user()->designProjects()->create([
+                ...$request->safe()->only(['name', 'budget']),
+                'room_source' => RoomSource::Upload,
+            ]);
+            $project->storeGeneratedRoomModel($glb);
+
+            return $project;
+        });
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => '3D room generated! You can now add furniture to it.']);
+
+        return to_route('customer.projects.show', $project);
     }
 }

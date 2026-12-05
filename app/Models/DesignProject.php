@@ -117,6 +117,17 @@ class DesignProject extends Model
     }
 
     /**
+     * Store a .glb room generated from a photo.
+     */
+    public function storeGeneratedRoomModel(string $glb): void
+    {
+        $path = $this->filesDirectory().'/room-'.Str::uuid().'.glb';
+        app(PublicMedia::class)->put($path, $glb);
+
+        $this->forceFill(['room_model_path' => $path])->save();
+    }
+
+    /**
      * Keep a PNG snapshot of the room taken by the editor, for the project cards.
      */
     public function storeThumbnail(string $png): void
