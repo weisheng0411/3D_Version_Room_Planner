@@ -11,6 +11,7 @@ import {
     RotateCcw,
     Save,
     Search,
+    Sparkles,
     Trash2,
     X,
 } from 'lucide-react';
@@ -29,14 +30,20 @@ import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import { index, update as rename, duplicate } from '@/routes/customer/projects';
 import { marketplace } from '@/routes';
-import { store as addItem } from '@/routes/customer/projects/items';
 import { update as saveLayout } from '@/routes/customer/projects/layout';
+import { initialPlacement } from '@/lib/three/collision';
 import type {
     EditorScene,
     Piece,
     PieceModel,
     PieceState,
+    RoomInfo,
 } from '@/lib/three/editor-scene';
+import AiDesignDialog from '@/components/studio/ai-design-dialog';
+import type {
+    DesignChoices,
+    SuggestedItem,
+} from '@/components/studio/ai-design-dialog';
 import { EditorScene as EditorSceneClass } from '@/lib/three/editor-scene';
 import type { DesignProject, Product, ProjectItem } from '@/types';
 
@@ -46,6 +53,7 @@ type Props = {
     placedProducts: Product[];
     catalog: Product[];
     otherProjects: { id: number; name: string }[];
+    designChoices: DesignChoices;
 };
 
 /** Sum of prices of the currently placed pieces. */
@@ -66,6 +74,7 @@ export default function ShowProject({
     placedProducts,
     catalog,
     otherProjects,
+    designChoices,
 }: Props) {
     const { auth } = usePage().props;
     const hostRef = useRef<HTMLDivElement>(null);
@@ -110,7 +119,9 @@ export default function ShowProject({
         'new' | 'second_hand' | ''
     >('');
     const [previewing, setPreviewing] = useState<Product | null>(null);
-    const [addingToProject, setAddingToProject] = useState<number | null>(null);
+    const nextPieceId = useRef(0);
+    const [roomSize, setRoomSize] = useState<RoomInfo['size'] | null>(null);
+    const [designingWithAi, setDesigningWithAi] = useState(false);
     const [ceilingHidden, setCeilingHidden] = useState(false);
     const [view, setView] = useState<'perspective' | 'top'>('perspective');
     const [dirty, setDirty] = useState(false);
@@ -162,6 +173,8 @@ export default function ShowProject({
                 }
             },
             onRoom: (room) => {
+                setRoomSize(room?.size ?? null);
+
                 if (room?.convertedFromCentimetres) {
                     console.log(
                         'Room model was in centimetres and was converted to metres.',
@@ -188,6 +201,10 @@ export default function ShowProject({
 
         scene.setPieces(pieces, models);
     }, [scene, pieces, models]);
+
+    useEffect(() => {
+        scene?.select(selected);
+    }, [scene, pieces, selected]);
 
     useEffect(() => {
         if (!scene) {
@@ -279,27 +296,81 @@ export default function ShowProject({
     const over = budget > 0 && total > budget;
 
     function addFromCatalog(product: Product) {
-        if (!product.model_url || !scene?.room) {
+        const room = scene?.room?.bounds;
+        const model = models.get(product.id);
+
+        if (!model || !room) {
             return;
         }
 
-        const key = `item-${Date.now()}`;
-        const state: PieceState = {
-            key,
-            productId: product.id,
-            x: 0,
-            y: 0,
-            z: 0,
-            rotation: 0,
-            scaleX: 1,
-            scaleY: 1,
-            scaleZ: 1,
-        };
+        const key = `new-${nextPieceId.current++}`;
+        setPieces((current) => {
+            const occupied = current.flatMap((piece) => {
+                const size = models.get(piece.productId);
 
-        setPieces((current) => [...current, state]);
+                return size
+                    ? [
+                          {
+                              ...piece,
+                              length: size.length * piece.scaleX,
+                              width: size.width * piece.scaleZ,
+                              height: size.height * piece.scaleY,
+                          },
+                      ]
+                    : [];
+            });
+            const { x, y, z } = initialPlacement(
+                { ...model, x: 0, y: room.floor, z: 0, rotation: 0 },
+                room,
+                occupied,
+            );
+
+            return [
+                ...current,
+                {
+                    key,
+                    productId: product.id,
+                    x,
+                    y,
+                    z,
+                    rotation: 0,
+                    scaleX: 1,
+                    scaleY: 1,
+                    scaleZ: 1,
+                },
+            ];
+        });
         setSelected(key);
         setDirty(true);
-        // Let the editor's clampInside push it into the room on first render
+        setPreviewing(null);
+    }
+
+    /**
+     * Add the pieces of an AI design to the unsaved layout. Pieces already in
+     * the room stay; nothing is stored until the customer saves.
+     */
+    function applyDesign(items: SuggestedItem[]) {
+        const added = items
+            .filter((item) => models.has(item.product_id))
+            .map((item) => ({
+                key: `new-${nextPieceId.current++}`,
+                productId: item.product_id,
+                x: item.x,
+                y: item.y,
+                z: item.z,
+                rotation: item.rotation,
+                scaleX: 1,
+                scaleY: 1,
+                scaleZ: 1,
+            }));
+
+        if (added.length === 0) {
+            return;
+        }
+
+        setPieces((current) => [...current, ...added]);
+        setSelected(null);
+        setDirty(true);
     }
 
     function save() {
@@ -767,6 +838,19 @@ export default function ShowProject({
                                         </div>
                                     )}
                                 </dl>
+                                <SiteButton
+                                    type="button"
+                                    variant="dark"
+                                    className="w-full"
+                                    onClick={() => setDesigningWithAi(true)}
+                                    disabled={!roomSize}
+                                >
+                                    <Sparkles
+                                        className="size-4"
+                                        aria-hidden="true"
+                                    />
+                                    Design with AI
+                                </SiteButton>
                                 {pieces.length > 0 && (
                                     <div className="grid gap-2 border-t border-hairline pt-4">
                                         <h3 className="font-mono text-[11px] tracking-[0.16em] text-umber uppercase">
@@ -934,6 +1018,16 @@ export default function ShowProject({
                 </main>
             </div>
 
+            <AiDesignDialog
+                open={designingWithAi}
+                onClose={() => setDesigningWithAi(false)}
+                projectId={project.id}
+                roomSize={roomSize}
+                pieces={pieces}
+                choices={designChoices}
+                products={catalog.filter((product) => product.model_url)}
+                onApply={applyDesign}
+            />
             <ProductDetailDialog
                 product={previewing}
                 onClose={() => setPreviewing(null)}
@@ -942,19 +1036,8 @@ export default function ShowProject({
                         <SiteButton
                             type="button"
                             variant="primary"
-                            isLoading={addingToProject === previewing.id}
-                            onClick={() => {
-                                setAddingToProject(previewing.id);
-                                router.post(
-                                    addItem(project.id).url,
-                                    { product_id: previewing.id },
-                                    {
-                                        preserveScroll: true,
-                                        onFinish: () =>
-                                            setAddingToProject(null),
-                                    },
-                                );
-                            }}
+                            disabled={!previewing.model_url || !scene?.room}
+                            onClick={() => addFromCatalog(previewing)}
                         >
                             <Plus className="size-4" aria-hidden="true" />
                             Add to this room

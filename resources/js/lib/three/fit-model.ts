@@ -7,20 +7,13 @@ export type Dimensions = { length: number; width: number; height: number };
 export type FitResult = {
     /** The model, wrapped so its base centre sits at the origin. */
     object: Group;
-    /** The model's own size as authored, before any scaling. */
-    original: Dimensions;
-    /** Its size once fitted, which is what the room uses. */
+    /** The model's physical bounds after applying the provider's dimensions. */
     fitted: Dimensions;
-    /** How the stated size was reached. */
-    strategy: 'exact' | 'uniform';
-    /** True when the model was turned 90° so its long side runs along the length. */
+    /** A flat model cannot gain thickness from scaling alone. */
+    strategy: 'exact' | 'flat';
+    /** True when the model was turned 90° so its footprint aligns with the stated size. */
     turned: boolean;
-    /** Largest difference between the model's proportions and the stated size, 0–1. */
-    mismatch: number;
 };
-
-/** Up to this much stretch on any axis is invisible, so the stated size is matched exactly. */
-const EXACT_TOLERANCE = 0.1;
 
 export function measure(object: Object3D): Dimensions {
     const size = new Box3().setFromObject(object).getSize(new Vector3());
@@ -28,71 +21,60 @@ export function measure(object: Object3D): Dimensions {
     return { length: size.x, width: size.z, height: size.y };
 }
 
-/**
- * Scale an original model to the provider's stated dimensions without
- * touching its geometry, textures or materials.
- *
- * 1. Measure the model with THREE.Box3.
- * 2. If its long side runs along Z while the stated length is the long
- *    side, turn it 90° so the axes line up.
- * 3. Work out the scale needed on each axis. When those agree to within
- *    10%, scale each axis to match the stated size exactly. When they don't,
- *    the model's proportions differ from the stated size, so scale it
- *    uniformly to fit inside the stated box: its shape is kept and it is
- *    never larger than stated.
- * 4. Move it so the centre of its base sits at the origin, on the floor.
- */
+/** Fit each model axis to the provider's dimensions, then centre its base on the floor. */
 export function fitModel(model: Object3D, target: Dimensions): FitResult {
-    const inner = new Group();
-    inner.add(model);
+    const oriented = new Group();
+    oriented.add(model);
 
-    let original = measure(model);
-    const modelIsLong = original.length >= original.width;
+    const box = new Box3().setFromObject(oriented, true);
+    if (box.isEmpty()) {
+        throw new Error('The model has no measurable bounds.');
+    }
+
+    const original = box.getSize(new Vector3());
+    const modelIsLong = original.x >= original.z;
     const targetIsLong = target.length >= target.width;
     const aspectGap =
-        Math.abs(original.length - original.width) /
-        Math.max(original.length, original.width, 1e-6);
+        Math.abs(original.x - original.z) /
+        Math.max(original.x, original.z, 1e-6);
     const turned = modelIsLong !== targetIsLong && aspectGap > 0.15;
 
     if (turned) {
-        model.rotation.y += Math.PI / 2;
-        model.updateMatrixWorld(true);
-        original = measure(inner);
+        oriented.rotation.y = Math.PI / 2;
+        box.setFromObject(oriented, true);
+        box.getSize(original);
     }
 
-    const safe = (value: number) => Math.max(value, 1e-6);
+    const epsilon = Math.max(original.x, original.y, original.z) * 1e-10;
     const factors = new Vector3(
-        target.length / safe(original.length),
-        target.height / safe(original.height),
-        target.width / safe(original.width),
+        original.x > epsilon ? target.length / original.x : 1,
+        original.y > epsilon ? target.height / original.y : 1,
+        original.z > epsilon ? target.width / original.z : 1,
     );
-    const largest = Math.max(factors.x, factors.y, factors.z);
-    const smallest = Math.min(factors.x, factors.y, factors.z);
-    const mismatch = 1 - smallest / largest;
-    const strategy = mismatch <= EXACT_TOLERANCE ? 'exact' : 'uniform';
+    const strategy =
+        Math.min(original.x, original.y, original.z) > epsilon
+            ? 'exact'
+            : 'flat';
 
-    if (strategy === 'exact') {
-        inner.scale.copy(factors);
-    } else {
-        inner.scale.setScalar(smallest);
-    }
-
-    inner.updateMatrixWorld(true);
-    const box = new Box3().setFromObject(inner);
+    const scaled = new Group();
+    scaled.add(oriented);
+    scaled.scale.copy(factors);
+    box.min.multiply(factors);
+    box.max.multiply(factors);
     const centre = box.getCenter(new Vector3());
-    inner.position.set(-centre.x, -box.min.y, -centre.z);
+    scaled.position.set(-centre.x, -box.min.y, -centre.z);
 
     const object = new Group();
-    object.add(inner);
+    object.add(scaled);
     object.updateMatrixWorld(true);
+
+    const size = box.getSize(new Vector3());
 
     return {
         object,
-        original,
-        fitted: measure(object),
+        fitted: { length: size.x, width: size.z, height: size.y },
         strategy,
         turned,
-        mismatch,
     };
 }
 

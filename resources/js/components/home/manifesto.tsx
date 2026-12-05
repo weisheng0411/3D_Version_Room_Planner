@@ -30,7 +30,7 @@ export default function Manifesto() {
         <section ref={root} className="bg-canvas text-espresso">
             <div className="mx-auto grid max-w-[90rem] gap-16 px-5 py-24 sm:px-10 lg:py-40">
                 <Eyebrow index="01" className="text-umber">
-                    Why RoomFit
+                    Why Planova
                 </Eyebrow>
                 <p
                     data-reveal
@@ -57,7 +57,7 @@ export default function Manifesto() {
                             data-reveal
                             className="max-w-sm text-lg leading-relaxed text-umber"
                         >
-                            RoomFit lets you see the whole room first, at true
+                            Planova lets you see the whole room first, at true
                             scale and true cost, so every piece earns its place
                             before it arrives.
                         </p>

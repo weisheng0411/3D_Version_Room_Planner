@@ -92,9 +92,9 @@ export default function ProductDetailDialog({
                             <dl className="grid grid-cols-3 gap-3 border-y border-hairline py-4 text-sm">
                                 {(
                                     [
-                                        ['Length', product.length_m],
-                                        ['Width', product.width_m],
-                                        ['Height', product.height_m],
+                                        ['Length (m)', product.length_m],
+                                        ['Width (m)', product.width_m],
+                                        ['Height (m)', product.height_m],
                                     ] as const
                                 ).map(([label, value]) => (
                                     <div key={label}>
@@ -105,7 +105,7 @@ export default function ProductDetailDialog({
                                     </div>
                                 ))}
                             </dl>
-                            {fit && fit.strategy === 'uniform' && (
+                            {fit && fit.strategy === 'flat' && (
                                 <FitNotice fit={fit} />
                             )}
                             {product.provider_name && (

@@ -15,7 +15,13 @@ import {
     index as products,
 } from '@/routes/provider/products';
 
-type NavLink = { href: string; label: string; matches?: string[] };
+type NavLink = {
+    href: string;
+    label: string;
+    matches?: string[];
+    /** Exact pages that belong to this link even though another link's path is a prefix. */
+    pages?: RegExp[];
+};
 
 function linksFor(role: 'customer' | 'provider' | undefined): NavLink[] {
     const profileLink = {
@@ -37,7 +43,12 @@ function linksFor(role: 'customer' | 'provider' | undefined): NavLink[] {
     return [
         { href: customerDashboard().url, label: 'Dashboard' },
         { href: marketplace().url, label: 'Marketplace' },
-        { href: planner().url, label: 'Room Planner' },
+        {
+            href: planner().url,
+            label: 'Room Planner',
+            // The 3D editor for one project is the room planner itself.
+            pages: [/^\/customer\/projects\/\d+$/],
+        },
         { href: projects().url, label: 'My Design Projects' },
         profileLink,
     ];
@@ -48,6 +59,14 @@ function linksFor(role: 'customer' | 'provider' | undefined): NavLink[] {
  * active one, so "Add New Product" wins over "My Products" on its own page.
  */
 function activeHref(links: NavLink[], path: string): string | undefined {
+    const exact = links.find((link) =>
+        link.pages?.some((page) => page.test(path)),
+    );
+
+    if (exact) {
+        return exact.href;
+    }
+
     return links
         .flatMap((link) =>
             [link.href, ...(link.matches ?? [])].map((prefix) => ({

@@ -1,9 +1,10 @@
 import { Head } from '@inertiajs/react';
-import { Plus, Ruler } from 'lucide-react';
+import { Plus, Ruler, Sparkles } from 'lucide-react';
 import { SiteLink } from '@/components/site/site-button';
 import EmptyState from '@/components/studio/empty-state';
 import PageHeader from '@/components/studio/page-header';
 import ProjectCard from '@/components/studio/project-card';
+import { index as generateRoom } from '@/routes/customer/modly/room';
 import { create } from '@/routes/customer/projects';
 import type { DesignProject } from '@/types';
 
@@ -21,10 +22,23 @@ export default function ProjectIndex({
                     title="My Design Projects"
                     description={`${projects.length} ${projects.length === 1 ? 'room' : 'rooms'}, most recently edited first.`}
                     action={
-                        <SiteLink href={create()} scale="lg">
-                            <Plus className="size-4" aria-hidden="true" />
-                            New Design Project
-                        </SiteLink>
+                        <div className="flex flex-wrap gap-3">
+                            <SiteLink
+                                href={generateRoom()}
+                                variant="outline"
+                                scale="lg"
+                            >
+                                <Sparkles
+                                    className="size-4"
+                                    aria-hidden="true"
+                                />
+                                Generate Room from Photo
+                            </SiteLink>
+                            <SiteLink href={create()} scale="lg">
+                                <Plus className="size-4" aria-hidden="true" />
+                                New Design Project
+                            </SiteLink>
+                        </div>
                     }
                 />
                 {projects.length === 0 ? (

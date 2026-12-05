@@ -19,7 +19,7 @@ export default function LoginShowcase({
 }: Props) {
     return (
         <section
-            aria-label="RoomFit"
+            aria-label="Planova"
             className={cn(
                 'relative isolate overflow-hidden bg-espresso text-paper',
                 className,

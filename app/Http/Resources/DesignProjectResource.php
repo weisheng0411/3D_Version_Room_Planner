@@ -4,9 +4,9 @@ namespace App\Http\Resources;
 
 use App\Models\DesignProject;
 use App\Models\ProjectItem;
+use App\Support\PublicMedia;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * A project summary for cards and the editor header. Expects items.product loaded.
@@ -20,7 +20,7 @@ class DesignProjectResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        $disk = Storage::disk('public');
+        $disk = app(PublicMedia::class);
 
         return [
             'id' => $this->id,

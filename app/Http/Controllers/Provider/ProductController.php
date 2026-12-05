@@ -10,11 +10,11 @@ use App\Http\Requests\Provider\StoreProductRequest;
 use App\Http\Requests\Provider\UpdateProductRequest;
 use App\Http\Resources\ProductResource;
 use App\Models\Product;
+use App\Support\PublicMedia;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -22,7 +22,7 @@ use Inertia\Response;
 class ProductController extends Controller
 {
     /** Request fields that are files or actions, not product columns. */
-    private const array NOT_FILLED = ['model', 'thumbnail', 'publish'];
+    private const array NOT_FILLED = ['model', 'photo', 'thumbnail', 'publish'];
 
     public function index(Request $request): Response
     {
@@ -47,6 +47,10 @@ class ProductController extends Controller
         $product = $request->user()->products()->create($request->safe()->except(self::NOT_FILLED));
         $product->replaceModel($request->file('model'));
         $product->replaceThumbnail($request->file('thumbnail'));
+
+        if ($request->hasFile('photo')) {
+            $product->replacePhoto($request->file('photo'));
+        }
 
         $message = $this->publishIfAsked($request->boolean('publish'), $product)
             ? 'Product saved and published. Customers can now place it.'
@@ -80,6 +84,10 @@ class ProductController extends Controller
             $product->replaceModel($request->file('model'));
         }
 
+        if ($request->hasFile('photo')) {
+            $product->replacePhoto($request->file('photo'));
+        }
+
         if ($request->hasFile('thumbnail')) {
             $product->replaceThumbnail($request->file('thumbnail'));
         }
@@ -105,7 +113,7 @@ class ProductController extends Controller
             $product->delete();
         });
 
-        Storage::disk('public')->deleteDirectory($product->filesDirectory());
+        app(PublicMedia::class)->deleteDirectory($product->filesDirectory());
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Product deleted.']);
 

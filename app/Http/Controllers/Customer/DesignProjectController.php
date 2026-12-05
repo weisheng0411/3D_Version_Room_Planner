@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers\Customer;
 
+use App\Enums\DesignColour;
+use App\Enums\DesignNeed;
+use App\Enums\DesignStyle;
 use App\Enums\RoomSource;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Customer\StoreDesignProjectRequest;
@@ -11,10 +14,10 @@ use App\Http\Resources\ProductResource;
 use App\Models\DesignProject;
 use App\Models\Product;
 use App\Models\ProjectItem;
+use App\Support\PublicMedia;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -87,6 +90,11 @@ class DesignProjectController extends Controller
                 ->whereKeyNot($project->id)
                 ->latest('updated_at')
                 ->get(['id', 'name']),
+            'designChoices' => [
+                'styles' => $this->choices(DesignStyle::cases()),
+                'colours' => $this->choices(DesignColour::cases()),
+                'needs' => $this->choices(DesignNeed::cases()),
+            ],
         ]);
     }
 
@@ -107,12 +115,23 @@ class DesignProjectController extends Controller
         Gate::authorize('delete', $project);
 
         $project->delete();
-        Storage::disk('public')->deleteDirectory($project->filesDirectory());
+        app(PublicMedia::class)->deleteDirectory($project->filesDirectory());
 
         Inertia::flash('toast', ['type' => 'success', 'message' => "“{$project->name}” deleted."]);
 
         return url()->previous() === route('customer.projects.show', $project)
             ? to_route('customer.projects.index')
             : back(fallback: route('customer.projects.index'));
+    }
+
+    /**
+     * Enum cases as the value and label pairs the AI design form shows.
+     *
+     * @param  array<int, DesignStyle|DesignColour|DesignNeed>  $cases
+     * @return array<int, array{value: string, label: string}>
+     */
+    private function choices(array $cases): array
+    {
+        return array_map(fn ($case) => ['value' => $case->value, 'label' => $case->label()], $cases);
     }
 }

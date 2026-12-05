@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\ProductCategory;
 use App\Enums\ProductCondition;
 use App\Enums\ProductStatus;
+use App\Support\PublicMedia;
 use Database\Factories\ProductFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -15,7 +16,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -31,6 +31,7 @@ use Illuminate\Support\Str;
  * @property float $width_m
  * @property float $height_m
  * @property string|null $defect_notes
+ * @property string|null $photo_path
  * @property string|null $model_path
  * @property string|null $thumbnail_path
  * @property ProductStatus $status
@@ -122,18 +123,48 @@ class Product extends Model
         $previous = $this->model_path;
 
         $this->update([
-            'model_path' => $model->storeAs(
+            'model_path' => app(PublicMedia::class)->putFileAs(
                 $this->filesDirectory(),
+                $model,
                 Str::uuid().'.'.strtolower($model->getClientOriginalExtension()),
-                'public',
             ),
         ]);
 
         if ($previous !== null) {
-            Storage::disk('public')->delete($previous);
+            app(PublicMedia::class)->delete($previous);
         }
 
         $this->replaceThumbnail(null);
+    }
+
+    public function photoUrl(): ?string
+    {
+        $media = app(PublicMedia::class);
+        $path = $this->photo_path;
+
+        if ($path === null && $this->is_sample && $this->model_path !== null) {
+            $sample = 'images/marketplace/'.pathinfo($this->model_path, PATHINFO_FILENAME).'.jpg';
+
+            if (is_file(public_path($sample))) {
+                return asset($sample);
+            }
+        }
+
+        $path ??= $media->firstPhoto($this->filesDirectory().'/photos');
+
+        return $path === null ? null : $media->url($path);
+    }
+
+    public function replacePhoto(UploadedFile $photo): void
+    {
+        $media = app(PublicMedia::class);
+        $previous = $this->photo_path;
+        $path = $media->putFileAs($this->filesDirectory().'/photos', $photo, Str::uuid().'.'.$photo->extension());
+        $this->forceFill(['photo_path' => $path])->save();
+
+        if ($previous !== null) {
+            $media->delete($previous);
+        }
     }
 
     /**
@@ -142,18 +173,19 @@ class Product extends Model
      */
     public function replaceThumbnail(?UploadedFile $thumbnail): void
     {
+        $media = app(PublicMedia::class);
         $previous = $this->thumbnail_path;
 
         $this->forceFill([
-            'thumbnail_path' => $thumbnail?->storeAs(
+            'thumbnail_path' => $thumbnail === null ? null : $media->putFileAs(
                 $this->filesDirectory(),
+                $thumbnail,
                 'thumbnail-'.Str::uuid().'.'.strtolower($thumbnail->extension()),
-                'public',
             ),
         ])->save();
 
         if ($previous !== null) {
-            Storage::disk('public')->delete($previous);
+            $media->delete($previous);
         }
     }
 

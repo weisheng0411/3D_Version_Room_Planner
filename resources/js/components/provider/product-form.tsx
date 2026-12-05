@@ -45,6 +45,7 @@ type ProductFormData = {
     height_m: string;
     defect_notes: string;
     model: File | null;
+    photo: File | null;
 };
 
 /** The details publishing needs, by field and the name shown for it. */
@@ -106,6 +107,7 @@ export default function ProductForm({
         height_m: product ? String(product.height_m) : '',
         defect_notes: product?.defect_notes ?? '',
         model: null,
+        photo: null,
     });
     const [fit, setFit] = useState<FitResult | null>(null);
     const [previewError, setPreviewError] = useState<string | null>(null);
@@ -231,7 +233,7 @@ export default function ProductForm({
 
         const options = {
             preserveScroll: true,
-            onSuccess: () => form.reset('model'),
+            onSuccess: () => form.reset('model', 'photo'),
         };
         const thumbnail = await drawThumbnail();
 
@@ -468,6 +470,47 @@ export default function ProductForm({
                     </DetailGroup>
 
                     <DetailGroup
+                        title="Photo"
+                        hint="Optional. A real photo shown on the marketplace beside the 3D model."
+                    >
+                        <div className="grid gap-3">
+                            {product?.photo_url && (
+                                <img
+                                    src={product.photo_url}
+                                    alt={product.name}
+                                    className="size-24 rounded-[6px] object-cover"
+                                />
+                            )}
+                            <FileDrop
+                                label={
+                                    product?.photo_url
+                                        ? 'Replace product photo'
+                                        : 'Upload a product photo'
+                                }
+                                hint="JPEG, PNG or WebP · up to 8 MB"
+                                accept="image/jpeg,image/png,image/webp"
+                                disabled={form.processing}
+                                error={form.errors.photo}
+                                onFiles={(files) =>
+                                    form.setData('photo', files[0] ?? null)
+                                }
+                            >
+                                {form.data.photo && (
+                                    <button
+                                        type="button"
+                                        className="text-sm text-umber underline"
+                                        onClick={() =>
+                                            form.setData('photo', null)
+                                        }
+                                    >
+                                        Remove {form.data.photo.name}
+                                    </button>
+                                )}
+                            </FileDrop>
+                        </div>
+                    </DetailGroup>
+
+                    <DetailGroup
                         title="Type"
                         hint="Customers filter the catalogue by this."
                     >
@@ -591,9 +634,9 @@ export default function ProductForm({
                         <div className="grid grid-cols-3 gap-3">
                             {(
                                 [
-                                    ['length_m', 'Length'],
-                                    ['width_m', 'Width'],
-                                    ['height_m', 'Height'],
+                                    ['length_m', 'Length (m)'],
+                                    ['width_m', 'Width (m)'],
+                                    ['height_m', 'Height (m)'],
                                 ] as const
                             ).map(([field, label]) => (
                                 <TextField
@@ -695,8 +738,7 @@ export default function ProductForm({
                     {fit && statedSize && <FitNotice fit={fit} />}
                     {previewUrl && !statedSize && !previewError && (
                         <p className="text-xs text-umber">
-                            Shown at its modelled size. Enter the real size to
-                            see it scaled.
+                            Enter length, width and height to scale the preview.
                         </p>
                     )}
 

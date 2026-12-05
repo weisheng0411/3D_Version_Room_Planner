@@ -7,9 +7,9 @@ use App\Enums\ProductCondition;
 use App\Enums\ProductStatus;
 use App\Enums\UserRole;
 use App\Models\User;
+use App\Support\PublicMedia;
 use Illuminate\Database\Seeder;
 use Illuminate\Http\File;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -46,7 +46,7 @@ class SampleCatalogSeeder extends Seeder
     public function run(): void
     {
         $provider = User::firstOrCreate(['email' => self::PROVIDER_EMAIL], [
-            'name' => 'RoomFit Samples',
+            'name' => 'Planova Samples',
             'role' => UserRole::Provider,
             'password' => Str::password(32),
         ]);
@@ -62,7 +62,7 @@ class SampleCatalogSeeder extends Seeder
 
             $product = $provider->products()->create([
                 'name' => $piece['name'],
-                'brand' => 'RoomFit Samples',
+                'brand' => 'Planova Samples',
                 'description' => $piece['description'],
                 'category' => $piece['category'],
                 'price' => $piece['price'],
@@ -76,7 +76,7 @@ class SampleCatalogSeeder extends Seeder
             ]);
 
             $product->forceFill([
-                'model_path' => Storage::disk('public')->putFileAs(
+                'model_path' => app(PublicMedia::class)->putFileAs(
                     $product->filesDirectory(),
                     new File(database_path("seeders/sample-models/{$piece['file']}.glb")),
                     $piece['file'].'.glb',

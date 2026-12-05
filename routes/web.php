@@ -2,16 +2,21 @@
 
 use App\Http\Controllers\Customer\DashboardController as CustomerDashboardController;
 use App\Http\Controllers\Customer\DesignProjectController;
+use App\Http\Controllers\Customer\ModlyRoomController;
 use App\Http\Controllers\Customer\ProjectDuplicateController;
 use App\Http\Controllers\Customer\ProjectItemController;
 use App\Http\Controllers\Customer\ProjectLayoutController;
+use App\Http\Controllers\Customer\RoomDesignSuggestionController;
 use App\Http\Controllers\Customer\RoomPlannerController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\MarketplaceController;
 use App\Http\Controllers\Provider\DashboardController as ProviderDashboardController;
 use App\Http\Controllers\Provider\ProductController;
 use App\Http\Controllers\Provider\ProductPublicationController;
+use App\Http\Controllers\PublicMediaController;
 use Illuminate\Support\Facades\Route;
+
+Route::get('media/{path}', PublicMediaController::class)->where('path', '.+')->name('public-media');
 
 Route::inertia('/', 'welcome')->name('home');
 Route::inertia('budget-preview', 'budget/preview')->name('budget.preview');
@@ -27,6 +32,13 @@ Route::middleware(['auth'])->group(function () {
         Route::post('projects/{project}/duplicate', ProjectDuplicateController::class)->name('projects.duplicate');
         Route::put('projects/{project}/layout', [ProjectLayoutController::class, 'update'])->name('projects.layout.update');
         Route::post('projects/{project}/items', [ProjectItemController::class, 'store'])->name('projects.items.store');
+        Route::post('projects/{project}/design-suggestions', RoomDesignSuggestionController::class)
+            ->middleware('throttle:5,1')
+            ->name('projects.design-suggestions');
+
+        // Modly room generation from photo
+        Route::get('generate-room', [ModlyRoomController::class, 'index'])->name('modly.room.index');
+        Route::post('generate-room', [ModlyRoomController::class, 'generate'])->name('modly.room.generate');
     });
 
     Route::middleware('role:provider')->prefix('provider')->name('provider.')->group(function () {

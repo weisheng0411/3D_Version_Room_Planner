@@ -141,7 +141,7 @@ export default function LoginForm({ status, canResetPassword }: Props) {
                 )}
                 style={cue(5).style}
             >
-                <p className="text-sm text-umber">New to RoomFit?</p>
+                <p className="text-sm text-umber">New to Planova?</p>
                 <SiteLink
                     href={register()}
                     variant="outline"
