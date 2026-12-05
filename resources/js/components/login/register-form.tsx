@@ -1,7 +1,7 @@
 import { Form, Link } from '@inertiajs/react';
 import { Check, Ruler, Store } from 'lucide-react';
 import type { CSSProperties } from 'react';
-import { SiteButton } from '@/components/site/site-button';
+import { SiteButton, SiteLink } from '@/components/site/site-button';
 import {
     FieldError,
     PasswordField,
@@ -30,17 +30,19 @@ const roles = [
 function cue(step: number): { className: string; style: CSSProperties } {
     return {
         className: 'animate-enter motion-reduce:animate-none',
-        style: { animationDelay: `${150 + step * 80}ms` },
+        style: { animationDelay: `${150 + step * 90}ms` },
     };
 }
 
 export default function RegisterForm({
     passwordRules,
+    canResetPassword,
 }: {
     passwordRules: string;
+    canResetPassword: boolean;
 }) {
     return (
-        <div className="mx-auto grid w-full max-w-[26rem] gap-8">
+        <div className="mx-auto grid w-full max-w-[25rem] gap-8">
             <div
                 className={cn('grid gap-3', cue(0).className)}
                 style={cue(0).style}
@@ -198,21 +200,23 @@ export default function RegisterForm({
                 )}
             </Form>
 
-            <p
+            <div
                 className={cn(
-                    'border-t border-hairline pt-6 text-sm text-umber',
+                    'grid gap-3 border-t border-hairline pt-6',
                     cue(6).className,
                 )}
                 style={cue(6).style}
             >
-                Already have an account?{' '}
-                <Link
+                <p className="text-sm text-umber">Already have an account?</p>
+                <SiteLink
                     href={login()}
-                    className="font-medium text-espresso underline decoration-espresso/25 underline-offset-4 hover:text-brand hover:decoration-brand/40"
+                    variant="outline"
+                    scale="lg"
+                    className="w-full"
                 >
                     Sign in
-                </Link>
-            </p>
+                </SiteLink>
+            </div>
         </div>
     );
 }
