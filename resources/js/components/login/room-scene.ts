@@ -1,7 +1,5 @@
 import * as THREE from 'three';
 
-export type RoomSceneStyle = 'blueprint' | 'floating' | 'immersive';
-
 type Vec3 = [number, number, number];
 type Tone = 'base' | 'soft' | 'dark' | 'accent';
 
@@ -10,7 +8,6 @@ type Part = {
     size: Vec3;
     position: Vec3;
     tone: Tone;
-    glows?: boolean;
 };
 
 type MountedItem = {
@@ -19,7 +16,6 @@ type MountedItem = {
 };
 
 const ROOM_HALF = 3;
-const ROOM_HEIGHT = 2.8;
 
 const box = (size: Vec3, position: Vec3, tone: Tone = 'base'): Part => ({
     shape: 'box',
@@ -28,12 +24,12 @@ const box = (size: Vec3, position: Vec3, tone: Tone = 'base'): Part => ({
     tone,
 });
 
-const cylinder = (
-    size: Vec3,
-    position: Vec3,
-    tone: Tone = 'base',
-    glows = false,
-): Part => ({ shape: 'cylinder', size, position, tone, glows });
+const cylinder = (size: Vec3, position: Vec3, tone: Tone = 'base'): Part => ({
+    shape: 'cylinder',
+    size,
+    position,
+    tone,
+});
 
 const sphere = (size: Vec3, position: Vec3, tone: Tone = 'soft'): Part => ({
     shape: 'sphere',
@@ -80,7 +76,7 @@ const FURNITURE: Part[][] = [
     [
         cylinder([0.3, 0.03, 0.3], [2.6, 0.015, 0.7], 'dark'),
         cylinder([0.03, 1.5, 0.03], [2.6, 0.78, 0.7], 'dark'),
-        cylinder([0.36, 0.3, 0.36], [2.6, 1.6, 0.7], 'soft', true),
+        cylinder([0.36, 0.3, 0.36], [2.6, 1.6, 0.7], 'soft'),
     ],
     [
         cylinder([0.36, 0.4, 0.36], [-2.55, 0.2, 2.5], 'dark'),
@@ -88,34 +84,12 @@ const FURNITURE: Part[][] = [
     ],
 ];
 
-const PALETTES: Record<
-    RoomSceneStyle,
-    Record<Tone | 'wall' | 'floor', number>
-> = {
-    blueprint: {
-        base: 0x5eead4,
-        soft: 0x5eead4,
-        dark: 0x5eead4,
-        accent: 0x5eead4,
-        wall: 0x5eead4,
-        floor: 0x5eead4,
-    },
-    floating: {
-        base: 0xf4efe7,
-        soft: 0xe4d9c9,
-        dark: 0x9a8a78,
-        accent: 0xc2410c,
-        wall: 0xfbf8f3,
-        floor: 0xfbf8f3,
-    },
-    immersive: {
-        base: 0x9c8570,
-        soft: 0xd9cbbb,
-        dark: 0x2a221c,
-        accent: 0xf5b754,
-        wall: 0x3d342d,
-        floor: 0x1f1915,
-    },
+const PALETTE: Record<Tone | 'floor', number> = {
+    base: 0xf4efe7,
+    soft: 0xe4d9c9,
+    dark: 0x9a8a78,
+    accent: 0xc2410c,
+    floor: 0xfbf8f3,
 };
 
 function createGeometry(part: Part): THREE.BufferGeometry {
@@ -132,21 +106,7 @@ function createGeometry(part: Part): THREE.BufferGeometry {
     return new THREE.BoxGeometry(width, height, depth);
 }
 
-function createLines(
-    points: number[],
-    material: THREE.LineBasicMaterial,
-): THREE.LineSegments {
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute(
-        'position',
-        new THREE.Float32BufferAttribute(points, 3),
-    );
-
-    return new THREE.LineSegments(geometry, material);
-}
-
-function buildItem(parts: Part[], style: RoomSceneStyle): MountedItem {
-    const palette = PALETTES[style];
+function buildItem(parts: Part[]): MountedItem {
     const group = new THREE.Group();
     const fades: MountedItem['fades'] = [];
 
@@ -160,44 +120,11 @@ function buildItem(parts: Part[], style: RoomSceneStyle): MountedItem {
         const geometry = createGeometry(part);
         const [x, y, z] = part.position;
 
-        if (style === 'blueprint') {
-            const fillOpacity = part.tone === 'accent' ? 0.22 : 0.05;
-            const fill = new THREE.MeshBasicMaterial({
-                color: palette.accent,
-                transparent: true,
-                opacity: fillOpacity,
-                depthWrite: false,
-            });
-            const edges = new THREE.LineBasicMaterial({
-                color: palette.accent,
-                transparent: true,
-                opacity: 0.9,
-            });
-
-            const mesh = new THREE.Mesh(geometry, fill);
-            const outline = new THREE.LineSegments(
-                new THREE.EdgesGeometry(geometry, 25),
-                edges,
-            );
-            mesh.position.set(x - centerX, y, z - centerZ);
-            outline.position.copy(mesh.position);
-            group.add(mesh, outline);
-            fades.push(
-                { material: fill, opacity: fillOpacity },
-                { material: edges, opacity: 0.9 },
-            );
-
-            continue;
-        }
-
         const material = new THREE.MeshStandardMaterial({
-            color: palette[part.tone],
+            color: PALETTE[part.tone],
             roughness: 0.82,
             metalness: 0,
-            transparent: style === 'floating',
-            emissive:
-                part.glows && style === 'immersive' ? palette.accent : 0x000000,
-            emissiveIntensity: part.glows ? 1.6 : 0,
+            transparent: true,
         });
         const mesh = new THREE.Mesh(geometry, material);
         mesh.position.set(x - centerX, y, z - centerZ);
@@ -210,144 +137,11 @@ function buildItem(parts: Part[], style: RoomSceneStyle): MountedItem {
     return { group, fades };
 }
 
-function buildBlueprintShell(root: THREE.Group): void {
-    const accent = PALETTES.blueprint.accent;
-    const h = ROOM_HEIGHT;
-    const s = ROOM_HALF;
-
-    const grid = new THREE.GridHelper(s * 2, 12, accent, accent);
-    const gridMaterial = grid.material as THREE.LineBasicMaterial;
-    gridMaterial.transparent = true;
-    gridMaterial.opacity = 0.16;
-    root.add(grid);
-
-    const strong = new THREE.LineBasicMaterial({
-        color: accent,
-        transparent: true,
-        opacity: 0.75,
-    });
-    const faint = new THREE.LineBasicMaterial({
-        color: accent,
-        transparent: true,
-        opacity: 0.12,
-    });
-
-    root.add(
-        createLines(
-            [
-                // Floor outline
-                -s,
-                0,
-                -s,
-                s,
-                0,
-                -s,
-                s,
-                0,
-                -s,
-                s,
-                0,
-                s,
-                s,
-                0,
-                s,
-                -s,
-                0,
-                s,
-                -s,
-                0,
-                s,
-                -s,
-                0,
-                -s,
-                // Back wall
-                -s,
-                0,
-                -s,
-                -s,
-                h,
-                -s,
-                s,
-                0,
-                -s,
-                s,
-                h,
-                -s,
-                -s,
-                h,
-                -s,
-                s,
-                h,
-                -s,
-                // Left wall
-                -s,
-                h,
-                -s,
-                -s,
-                h,
-                s,
-                -s,
-                0,
-                s,
-                -s,
-                h,
-                s,
-                // Window above the desk
-                1,
-                1.25,
-                -s,
-                2.4,
-                1.25,
-                -s,
-                2.4,
-                1.25,
-                -s,
-                2.4,
-                2.3,
-                -s,
-                2.4,
-                2.3,
-                -s,
-                1,
-                2.3,
-                -s,
-                1,
-                2.3,
-                -s,
-                1,
-                1.25,
-                -s,
-                1.7,
-                1.25,
-                -s,
-                1.7,
-                2.3,
-                -s,
-            ],
-            strong,
-        ),
-    );
-
-    const wallGrid: number[] = [];
-
-    for (let step = -s + 1; step < s; step++) {
-        wallGrid.push(step, 0, -s, step, h, -s);
-        wallGrid.push(-s, 0, step, -s, h, step);
-    }
-
-    for (const level of [0.7, 1.4, 2.1]) {
-        wallGrid.push(-s, level, -s, s, level, -s);
-        wallGrid.push(-s, level, -s, -s, level, s);
-    }
-
-    root.add(createLines(wallGrid, faint));
-}
-
-function buildFloatingShell(root: THREE.Group): THREE.Mesh {
+function buildShell(root: THREE.Group): THREE.Mesh {
     const slab = new THREE.Mesh(
         new THREE.BoxGeometry(ROOM_HALF * 2 + 0.4, 0.2, ROOM_HALF * 2 + 0.4),
         new THREE.MeshStandardMaterial({
-            color: PALETTES.floating.floor,
+            color: PALETTE.floor,
             roughness: 0.95,
         }),
     );
@@ -358,108 +152,19 @@ function buildFloatingShell(root: THREE.Group): THREE.Mesh {
     return slab;
 }
 
-function buildImmersiveShell(root: THREE.Group): void {
-    const palette = PALETTES.immersive;
-    const s = ROOM_HALF;
-    const h = ROOM_HEIGHT;
-    const wallMaterial = new THREE.MeshStandardMaterial({
-        color: palette.wall,
-        roughness: 0.95,
-    });
+function addLights(scene: THREE.Scene): void {
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xe9dfd0, 1.6));
 
-    const floor = new THREE.Mesh(
-        new THREE.PlaneGeometry(s * 2, s * 2),
-        new THREE.MeshStandardMaterial({
-            color: palette.floor,
-            roughness: 0.7,
-        }),
-    );
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
-
-    const ceiling = new THREE.Mesh(
-        new THREE.PlaneGeometry(s * 2, s * 2),
-        wallMaterial,
-    );
-    ceiling.rotation.x = Math.PI / 2;
-    ceiling.position.y = h;
-
-    const backWall = new THREE.Mesh(
-        new THREE.PlaneGeometry(s * 2, h),
-        wallMaterial,
-    );
-    backWall.position.set(0, h / 2, -s);
-
-    const leftWall = backWall.clone();
-    leftWall.rotation.y = Math.PI / 2;
-    leftWall.position.set(-s, h / 2, 0);
-
-    const rightWall = backWall.clone();
-    rightWall.rotation.y = -Math.PI / 2;
-    rightWall.position.set(s, h / 2, 0);
-
-    const windowPane = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.4, 1.05),
-        new THREE.MeshBasicMaterial({ color: 0xc9d3dc }),
-    );
-    windowPane.position.set(1.7, 1.78, -s + 0.01);
-
-    const mullion = new THREE.Mesh(
-        new THREE.BoxGeometry(0.04, 1.05, 0.02),
-        new THREE.MeshStandardMaterial({ color: palette.dark }),
-    );
-    mullion.position.set(1.7, 1.78, -s + 0.02);
-
-    for (const wall of [floor, backWall, leftWall, rightWall]) {
-        wall.receiveShadow = true;
-    }
-
-    root.add(
-        floor,
-        ceiling,
-        backWall,
-        leftWall,
-        rightWall,
-        windowPane,
-        mullion,
-    );
-}
-
-function addLights(scene: THREE.Scene, style: RoomSceneStyle): void {
-    if (style === 'blueprint') {
-        return;
-    }
-
-    if (style === 'floating') {
-        scene.add(new THREE.HemisphereLight(0xffffff, 0xe9dfd0, 1.6));
-
-        const sun = new THREE.DirectionalLight(0xffffff, 2.2);
-        sun.position.set(4, 10, 5);
-        sun.castShadow = true;
-        sun.shadow.mapSize.set(2048, 2048);
-        sun.shadow.camera.left = -6;
-        sun.shadow.camera.right = 6;
-        sun.shadow.camera.top = 6;
-        sun.shadow.camera.bottom = -6;
-        sun.shadow.bias = -0.0005;
-        scene.add(sun);
-
-        return;
-    }
-
-    scene.add(new THREE.HemisphereLight(0xb39a85, 0x2a201a, 2.4));
-
-    const lamp = new THREE.PointLight(PALETTES.immersive.accent, 22, 0, 2);
-    lamp.position.set(2.6, 1.55, 0.7);
-    lamp.castShadow = true;
-    lamp.shadow.mapSize.set(1024, 1024);
-    lamp.shadow.bias = -0.002;
-    scene.add(lamp);
-
-    const moonlight = new THREE.DirectionalLight(0xc9d3dc, 1.4);
-    moonlight.position.set(1.7, 2.2, -6);
-    moonlight.target.position.set(0, 0, 1);
-    scene.add(moonlight, moonlight.target);
+    const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+    sun.position.set(4, 10, 5);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -6;
+    sun.shadow.camera.right = 6;
+    sun.shadow.camera.top = 6;
+    sun.shadow.camera.bottom = -6;
+    sun.shadow.bias = -0.0005;
+    scene.add(sun);
 }
 
 const easeOutCubic = (t: number): number => 1 - Math.pow(1 - t, 3);
@@ -469,7 +174,6 @@ const easeOutCubic = (t: number): number => 1 - Math.pow(1 - t, 3);
  */
 export function mountRoomScene(
     container: HTMLElement,
-    style: RoomSceneStyle,
     reducedMotion: boolean,
 ): () => void {
     let renderer: THREE.WebGLRenderer;
@@ -483,11 +187,9 @@ export function mountRoomScene(
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setClearColor(0x000000, 0);
 
-    if (style !== 'blueprint') {
-        renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.shadowMap.enabled = true;
-        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    }
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
@@ -497,29 +199,14 @@ export function mountRoomScene(
     const scene = new THREE.Scene();
     const root = new THREE.Group();
     scene.add(root);
-    addLights(scene, style);
+    addLights(scene);
 
-    let slab: THREE.Mesh | null = null;
-
-    if (style === 'blueprint') {
-        buildBlueprintShell(root);
-    } else if (style === 'floating') {
-        slab = buildFloatingShell(root);
-    } else {
-        buildImmersiveShell(root);
-    }
-
-    const items = FURNITURE.map((parts) => buildItem(parts, style));
+    const slab = buildShell(root);
+    const items = FURNITURE.map((parts) => buildItem(parts));
     items.forEach((item) => root.add(item.group));
 
-    const orthographic = new THREE.OrthographicCamera();
-    const perspective = new THREE.PerspectiveCamera();
-    const camera = style === 'blueprint' ? orthographic : perspective;
-    const lookTarget =
-        style === 'immersive'
-            ? new THREE.Vector3(-0.8, 0.85, -1.2)
-            : new THREE.Vector3(0, 0.7, 0);
-    const cameraRest = new THREE.Vector3();
+    const camera = new THREE.PerspectiveCamera();
+    const lookTarget = new THREE.Vector3(0, 0.7, 0);
 
     const resize = (): void => {
         const width = Math.max(container.clientWidth, 1);
@@ -528,42 +215,14 @@ export function mountRoomScene(
 
         renderer.setSize(width, height, false);
 
-        if (style === 'blueprint') {
-            const frustum = Math.max(7.6, 10.5 / aspect);
-            orthographic.left = (-frustum * aspect) / 2;
-            orthographic.right = (frustum * aspect) / 2;
-            orthographic.top = frustum / 2;
-            orthographic.bottom = -frustum / 2;
-            orthographic.near = 0.1;
-            orthographic.far = 100;
-            orthographic.position.set(9, 8, 9);
-            cameraRest.copy(orthographic.position);
-            orthographic.lookAt(lookTarget);
-            orthographic.updateProjectionMatrix();
-        } else if (style === 'floating') {
-            const distance = Math.max(1, 1.25 / aspect);
-            perspective.fov = 30;
-            perspective.aspect = aspect;
-            perspective.near = 0.1;
-            perspective.far = 100;
-            perspective.position.set(
-                9.5 * distance,
-                8 * distance,
-                9.5 * distance,
-            );
-            cameraRest.copy(perspective.position);
-            perspective.lookAt(lookTarget);
-            perspective.updateProjectionMatrix();
-        } else {
-            perspective.fov = aspect < 1 ? 76 : 62;
-            perspective.aspect = aspect;
-            perspective.near = 0.05;
-            perspective.far = 50;
-            perspective.position.set(2.85, 1.95, 2.92);
-            cameraRest.copy(perspective.position);
-            perspective.lookAt(lookTarget);
-            perspective.updateProjectionMatrix();
-        }
+        const distance = Math.max(1, 1.25 / aspect);
+        camera.fov = 30;
+        camera.aspect = aspect;
+        camera.near = 0.1;
+        camera.far = 100;
+        camera.position.set(9.5 * distance, 8 * distance, 9.5 * distance);
+        camera.lookAt(lookTarget);
+        camera.updateProjectionMatrix();
 
         if (reducedMotion) {
             renderer.render(scene, camera);
@@ -593,19 +252,14 @@ export function mountRoomScene(
                 fade.material.opacity = fade.opacity * progress;
             }
 
-            if (style === 'floating') {
-                const bob = reducedMotion
-                    ? 0
-                    : Math.sin(elapsed * 1.1 + index * 0.9) * 0.05;
-                item.group.position.y = 0.16 + (1 - progress) * 1.4 + bob;
-                item.group.visible = progress > 0.001;
-            } else {
-                item.group.scale.y = Math.max(progress, 0.001);
-                item.group.visible = progress > 0.001;
-            }
+            const bob = reducedMotion
+                ? 0
+                : Math.sin(elapsed * 1.1 + index * 0.9) * 0.05;
+            item.group.position.y = 0.16 + (1 - progress) * 1.4 + bob;
+            item.group.visible = progress > 0.001;
         });
 
-        if (slab && !reducedMotion) {
+        if (!reducedMotion) {
             slab.position.y = -0.1 + Math.sin(elapsed * 0.6) * 0.03;
         }
     };
@@ -619,17 +273,8 @@ export function mountRoomScene(
 
         placeItems(elapsed);
 
-        if (style === 'immersive') {
-            camera.position.set(
-                cameraRest.x + smoothed.x * 0.3,
-                cameraRest.y - smoothed.y * 0.15,
-                cameraRest.z,
-            );
-            camera.lookAt(lookTarget);
-        } else {
-            root.rotation.y = smoothed.x * 0.16;
-            root.rotation.x = smoothed.y * 0.05;
-        }
+        root.rotation.y = smoothed.x * 0.16;
+        root.rotation.x = smoothed.y * 0.05;
 
         renderer.render(scene, camera);
     };
@@ -652,10 +297,7 @@ export function mountRoomScene(
         observer.disconnect();
 
         scene.traverse((object) => {
-            if (
-                object instanceof THREE.Mesh ||
-                object instanceof THREE.LineSegments
-            ) {
+            if (object instanceof THREE.Mesh) {
                 object.geometry.dispose();
                 const materials = Array.isArray(object.material)
                     ? object.material

@@ -16,8 +16,6 @@ import { register } from '@/routes';
 import { store } from '@/routes/login';
 import { request } from '@/routes/password';
 
-export type LoginDesign = 'blueprint' | 'floating' | 'immersive';
-
 type AccountType = 'customer' | 'seller';
 
 type PanelTheme = {
@@ -42,73 +40,27 @@ const pressable =
 const fieldBase =
     'h-11 rounded-xl px-3.5 text-base shadow-none transition-[border-color,box-shadow,background-color] duration-300 md:text-sm motion-reduce:transition-none';
 
-const themes: Record<LoginDesign, PanelTheme> = {
-    blueprint: {
-        variables:
-            '[--color-background:#0b0f12] [--color-foreground:#eef2f1] [--color-border:rgb(255_255_255/0.1)] [--color-input:rgb(255_255_255/0.12)] [--color-muted-foreground:#94a3a0] [--color-ring:#5eead4]',
-        panel: 'border border-white/10 bg-white/[0.035] shadow-[0_30px_80px_-30px_rgb(0_0_0/0.8)] backdrop-blur-xl',
-        heading: 'text-white',
-        muted: 'text-slate-400',
-        label: 'text-slate-300',
-        field: cn(
-            fieldBase,
-            'border-white/10 bg-white/[0.04] text-white placeholder:text-slate-500 focus-visible:border-teal-300/70 focus-visible:bg-white/[0.06] focus-visible:shadow-[0_0_0_4px_rgb(94_234_212/0.12),0_0_28px_-4px_rgb(94_234_212/0.45)] focus-visible:ring-0',
-        ),
-        toggleTrack: 'bg-white/[0.05] ring-1 ring-white/10',
-        toggleActive: 'bg-white/10 text-white shadow-sm',
-        toggleIdle: 'text-slate-400 hover:text-white',
-        checkbox:
-            'border-white/25 data-[state=checked]:border-teal-300 data-[state=checked]:bg-teal-300 data-[state=checked]:text-slate-950',
-        link: 'text-teal-300 decoration-teal-300/30 hover:text-teal-200',
-        button: cn(
-            pressable,
-            'bg-teal-300 text-slate-950 hover:bg-teal-200 hover:shadow-[0_0_32px_-6px_rgb(94_234_212/0.7)]',
-        ),
-    },
-    floating: {
-        variables:
-            '[--color-background:#f7f4ee] [--color-foreground:#1c1917] [--color-border:rgb(28_25_23/0.1)] [--color-input:rgb(28_25_23/0.12)] [--color-muted-foreground:#78716c] [--color-ring:#c2410c]',
-        panel: 'border border-white bg-white/60 shadow-[0_40px_80px_-40px_rgb(120_90_60/0.35)] backdrop-blur-2xl',
-        heading: 'text-stone-900',
-        muted: 'text-stone-500',
-        label: 'text-stone-700',
-        field: cn(
-            fieldBase,
-            'border-stone-900/10 bg-white/80 text-stone-900 placeholder:text-stone-400 focus-visible:border-orange-700/50 focus-visible:bg-white focus-visible:shadow-[0_0_0_4px_rgb(194_65_12/0.1),0_8px_28px_-8px_rgb(194_65_12/0.35)] focus-visible:ring-0',
-        ),
-        toggleTrack: 'bg-stone-900/[0.04] ring-1 ring-stone-900/5',
-        toggleActive: 'bg-white text-stone-900 shadow-sm',
-        toggleIdle: 'text-stone-500 hover:text-stone-900',
-        checkbox:
-            'border-stone-900/25 data-[state=checked]:border-orange-700 data-[state=checked]:bg-orange-700',
-        link: 'text-orange-700 decoration-orange-700/30 hover:text-orange-800',
-        button: cn(
-            pressable,
-            'bg-orange-700 text-white shadow-[0_12px_24px_-12px_rgb(194_65_12/0.8)] hover:bg-orange-800',
-        ),
-    },
-    immersive: {
-        variables:
-            '[--color-background:#171210] [--color-foreground:#f5efe8] [--color-border:rgb(255_255_255/0.12)] [--color-input:rgb(255_255_255/0.14)] [--color-muted-foreground:#b8aca1] [--color-ring:#f5b754]',
-        panel: 'border border-white/15 bg-stone-950/55 shadow-[0_40px_100px_-30px_rgb(0_0_0/0.9)] backdrop-blur-2xl',
-        heading: 'text-white',
-        muted: 'text-stone-300',
-        label: 'text-stone-200',
-        field: cn(
-            fieldBase,
-            'border-white/15 bg-black/30 text-white placeholder:text-stone-500 focus-visible:border-amber-300/70 focus-visible:bg-black/40 focus-visible:shadow-[0_0_0_4px_rgb(245_183_84/0.14),0_0_28px_-4px_rgb(245_183_84/0.45)] focus-visible:ring-0',
-        ),
-        toggleTrack: 'bg-black/30 ring-1 ring-white/10',
-        toggleActive: 'bg-white/15 text-white shadow-sm',
-        toggleIdle: 'text-stone-400 hover:text-white',
-        checkbox:
-            'border-white/30 data-[state=checked]:border-amber-300 data-[state=checked]:bg-amber-300 data-[state=checked]:text-stone-950',
-        link: 'text-amber-300 decoration-amber-300/30 hover:text-amber-200',
-        button: cn(
-            pressable,
-            'bg-amber-300 text-stone-950 hover:bg-amber-200 hover:shadow-[0_0_36px_-6px_rgb(245_183_84/0.7)]',
-        ),
-    },
+const theme: PanelTheme = {
+    variables:
+        '[--color-background:#f7f4ee] [--color-foreground:#1c1917] [--color-border:rgb(28_25_23/0.1)] [--color-input:rgb(28_25_23/0.12)] [--color-muted-foreground:#78716c] [--color-ring:#c2410c]',
+    panel: 'border border-white bg-white/60 shadow-[0_40px_80px_-40px_rgb(120_90_60/0.35)] backdrop-blur-2xl',
+    heading: 'text-stone-900',
+    muted: 'text-stone-500',
+    label: 'text-stone-700',
+    field: cn(
+        fieldBase,
+        'border-stone-900/10 bg-white/80 text-stone-900 placeholder:text-stone-400 focus-visible:border-orange-700/50 focus-visible:bg-white focus-visible:shadow-[0_0_0_4px_rgb(194_65_12/0.1),0_8px_28px_-8px_rgb(194_65_12/0.35)] focus-visible:ring-0',
+    ),
+    toggleTrack: 'bg-stone-900/[0.04] ring-1 ring-stone-900/5',
+    toggleActive: 'bg-white text-stone-900 shadow-sm',
+    toggleIdle: 'text-stone-500 hover:text-stone-900',
+    checkbox:
+        'border-stone-900/25 data-[state=checked]:border-orange-700 data-[state=checked]:bg-orange-700',
+    link: 'text-orange-700 decoration-orange-700/30 hover:text-orange-800',
+    button: cn(
+        pressable,
+        'bg-orange-700 text-white shadow-[0_12px_24px_-12px_rgb(194_65_12/0.8)] hover:bg-orange-800',
+    ),
 };
 
 const accountTypes: Record<
@@ -154,7 +106,6 @@ export function riseIn(step: number): {
 }
 
 type Props = {
-    design: LoginDesign;
     status?: string;
     canResetPassword: boolean;
     firstStep?: number;
@@ -162,14 +113,12 @@ type Props = {
 };
 
 export default function LoginPanel({
-    design,
     status,
     canResetPassword,
     firstStep = 0,
     className,
 }: Props) {
     const [accountType, setAccountType] = useState<AccountType>('customer');
-    const theme = themes[design];
     const copy = accountTypes[accountType];
     const step = (offset: number) => riseIn(firstStep + offset);
 

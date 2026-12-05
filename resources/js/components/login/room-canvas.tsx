@@ -1,15 +1,13 @@
 import { useEffect, useRef } from 'react';
-import type { RoomSceneStyle } from '@/components/login/room-scene';
 
 type Props = {
-    sceneStyle: RoomSceneStyle;
     className?: string;
 };
 
 /**
  * Lazily loads Three.js and mounts the animated 3D room.
  */
-export default function RoomCanvas({ sceneStyle, className }: Props) {
+export default function RoomCanvas({ className }: Props) {
     const containerRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
@@ -28,11 +26,7 @@ export default function RoomCanvas({ sceneStyle, className }: Props) {
         void import('@/components/login/room-scene').then(
             ({ mountRoomScene }) => {
                 if (!isCancelled) {
-                    unmount = mountRoomScene(
-                        container,
-                        sceneStyle,
-                        reducedMotion,
-                    );
+                    unmount = mountRoomScene(container, reducedMotion);
                 }
             },
         );
@@ -41,7 +35,7 @@ export default function RoomCanvas({ sceneStyle, className }: Props) {
             isCancelled = true;
             unmount?.();
         };
-    }, [sceneStyle]);
+    }, []);
 
     return <div ref={containerRef} className={className} aria-hidden="true" />;
 }
