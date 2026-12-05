@@ -14,6 +14,7 @@ import {
     Vector3,
     WebGLRenderer,
 } from 'three';
+import type { Object3D, Scene } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { fitModel, placeRoom } from '@/lib/three/fit-model';
 import type { Dimensions, FitResult } from '@/lib/three/fit-model';
@@ -35,10 +36,21 @@ type Props = {
     onRoom?: (room: ReturnType<typeof placeRoom> | null) => void;
 };
 
+/** What the loading effect hands to the sizing effect. */
+type Stage = {
+    scene: Scene;
+    camera: PerspectiveCamera;
+    controls: OrbitControls;
+    model: Object3D;
+};
+
 /**
  * An interactive look at an original model: drag to turn, scroll or pinch
  * to zoom, right-drag to pan. Geometry, textures and materials are shown
  * exactly as uploaded.
+ *
+ * The file is loaded once per URL. Changing the stated size only re-fits the
+ * loaded model, so typing dimensions never reloads the preview.
  */
 export default function ModelViewer({
     url,
@@ -53,9 +65,13 @@ export default function ModelViewer({
     const host = useRef<HTMLDivElement>(null);
     const [progress, setProgress] = useState<number | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const [stage, setStage] = useState<Stage | null>(null);
     const resetView = useRef<() => void>(() => undefined);
+    const callbacks = useRef({ onFit, onError, onRoom });
+    callbacks.current = { onFit, onError, onRoom };
     const sizeKey = size ? `${size.length}|${size.width}|${size.height}` : '';
 
+    // Renderer and model: rebuilt only when the file itself changes.
     useEffect(() => {
         const element = host.current;
 
@@ -108,7 +124,7 @@ export default function ModelViewer({
 
         setProgress(0);
         setError(null);
-        onError?.(null);
+        callbacks.current.onError?.(null);
 
         loadModel(url, setProgress)
             .then((model) => {
@@ -123,43 +139,8 @@ export default function ModelViewer({
                     }
                 });
 
-                let shown = model;
-
-                if (asRoom) {
-                    const room = placeRoom(model);
-                    shown = room.object;
-                    onRoom?.(room);
-                } else if (size) {
-                    const fit = fitModel(model, size);
-                    shown = fit.object;
-                    onFit?.(fit);
-                } else {
-                    onFit?.(null);
-                }
-
-                scene.add(shown);
-
-                if (size && showBox) {
-                    const box = new Box3(
-                        new Vector3(-size.length / 2, 0, -size.width / 2),
-                        new Vector3(
-                            size.length / 2,
-                            size.height,
-                            size.width / 2,
-                        ),
-                    );
-                    scene.add(new Box3Helper(box, new Color('#b4532a')));
-                }
-
-                const target = new Vector3();
-                resetView.current = () => {
-                    frame(camera, shown, target);
-                    controls.target.copy(target);
-                    controls.update();
-                };
-                resetView.current();
-                controls.maxDistance = camera.position.distanceTo(target) * 6;
                 setProgress(null);
+                setStage({ scene, camera, controls, model });
             })
             .catch((reason: unknown) => {
                 if (!isAlive) {
@@ -169,12 +150,13 @@ export default function ModelViewer({
                 const message = describeLoadError(reason);
                 setError(message);
                 setProgress(null);
-                onError?.(message);
-                onFit?.(null);
+                callbacks.current.onError?.(message);
+                callbacks.current.onFit?.(null);
             });
 
         return () => {
             isAlive = false;
+            setStage(null);
             cancelAnimationFrame(frameId);
             observer.disconnect();
             controls.dispose();
@@ -182,9 +164,83 @@ export default function ModelViewer({
             renderer.forceContextLoss();
             renderer.domElement.remove();
         };
+    }, [url]);
+
+    // Place the loaded model at its stated size. Re-runs without reloading.
+    const hasFramed = useRef(false);
+
+    useEffect(() => {
+        hasFramed.current = false;
+    }, [stage]);
+
+    useEffect(() => {
+        if (!stage) {
+            return;
+        }
+
+        const { scene, camera, controls, model } = stage;
+        const added: Object3D[] = [];
+        let shown: Object3D = model;
+
+        try {
+            if (asRoom) {
+                const room = placeRoom(model);
+                shown = room.object;
+                callbacks.current.onRoom?.(room);
+            } else if (size) {
+                const fit = fitModel(model, size);
+                shown = fit.object;
+                callbacks.current.onFit?.(fit);
+            } else {
+                callbacks.current.onFit?.(null);
+            }
+        } catch (reason) {
+            const message = describeLoadError(reason);
+            setError(message);
+            callbacks.current.onError?.(message);
+            callbacks.current.onFit?.(null);
+
+            return;
+        }
+
+        scene.add(shown);
+        added.push(shown);
+
+        if (size && showBox) {
+            const box = new Box3Helper(
+                new Box3(
+                    new Vector3(-size.length / 2, 0, -size.width / 2),
+                    new Vector3(size.length / 2, size.height, size.width / 2),
+                ),
+                new Color('#b4532a'),
+            );
+            scene.add(box);
+            added.push(box);
+        }
+
+        const target = new Vector3();
+        resetView.current = () => {
+            frame(camera, shown, target);
+            controls.target.copy(target);
+            controls.update();
+            controls.maxDistance = camera.position.distanceTo(target) * 6;
+        };
+
+        if (!hasFramed.current) {
+            resetView.current();
+            hasFramed.current = true;
+        }
+
+        return () => {
+            for (const object of added) {
+                scene.remove(object);
+            }
+
+            model.removeFromParent();
+        };
         // `size` is compared by value through sizeKey.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [url, sizeKey, showBox, asRoom]);
+    }, [stage, sizeKey, showBox, asRoom]);
 
     return (
         <div
