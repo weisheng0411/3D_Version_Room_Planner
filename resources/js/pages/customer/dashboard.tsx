@@ -23,7 +23,7 @@ import { formatMoney } from '@/lib/money';
 import { timeAgo } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { marketplace } from '@/routes';
-import { index as generateRoom } from '@/routes/customer/modly/room';
+import { create as roomFromPhoto } from '@/routes/customer/projects/from-photo';
 import { create, index, show } from '@/routes/customer/projects';
 import type { DesignProject, Product } from '@/types';
 import type { GuideStep } from '@/types/guide';
@@ -103,8 +103,8 @@ const QUICK_STARTS: {
     {
         icon: ImagePlus,
         title: 'Make a room from a photo',
-        text: 'Upload a photo and we build the room in 3D.',
-        href: generateRoom,
+        text: 'Upload a photo and AI reads the room for you.',
+        href: roomFromPhoto,
     },
     {
         icon: Store,
