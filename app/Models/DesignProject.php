@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\ProjectStatus;
 use App\Enums\RoomSource;
+use App\Support\PublicMedia;
 use Database\Factories\DesignProjectFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -13,7 +14,6 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -108,10 +108,10 @@ class DesignProject extends Model
     public function storeRoomModel(UploadedFile $model): void
     {
         $this->forceFill([
-            'room_model_path' => $model->storeAs(
+            'room_model_path' => app(PublicMedia::class)->putFileAs(
                 $this->filesDirectory(),
+                $model,
                 'room-'.Str::uuid().'.'.strtolower($model->getClientOriginalExtension()),
-                'public',
             ),
         ])->save();
     }
@@ -122,10 +122,10 @@ class DesignProject extends Model
     public function storeThumbnail(string $png): void
     {
         $path = $this->filesDirectory().'/thumbnail-'.Str::uuid().'.png';
-        Storage::disk('public')->put($path, $png);
+        app(PublicMedia::class)->put($path, $png);
 
         if ($this->thumbnail_path !== null) {
-            Storage::disk('public')->delete($this->thumbnail_path);
+            app(PublicMedia::class)->delete($this->thumbnail_path);
         }
 
         $this->forceFill(['thumbnail_path' => $path])->save();
@@ -141,7 +141,7 @@ class DesignProject extends Model
             $copy->name = $name;
             $copy->save();
 
-            $disk = Storage::disk('public');
+            $disk = app(PublicMedia::class);
 
             foreach (['room_model_path', 'thumbnail_path'] as $column) {
                 if ($this->{$column} !== null && $disk->exists($this->{$column})) {

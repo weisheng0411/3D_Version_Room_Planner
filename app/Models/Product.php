@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\ProductCategory;
 use App\Enums\ProductCondition;
 use App\Enums\ProductStatus;
+use App\Support\PublicMedia;
 use Database\Factories\ProductFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -15,7 +16,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -121,15 +121,15 @@ class Product extends Model
         $previous = $this->model_path;
 
         $this->update([
-            'model_path' => $model->storeAs(
+            'model_path' => app(PublicMedia::class)->putFileAs(
                 $this->filesDirectory(),
+                $model,
                 Str::uuid().'.'.strtolower($model->getClientOriginalExtension()),
-                'public',
             ),
         ]);
 
         if ($previous !== null) {
-            Storage::disk('public')->delete($previous);
+            app(PublicMedia::class)->delete($previous);
         }
     }
 

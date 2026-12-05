@@ -9,11 +9,11 @@ use App\Http\Requests\Provider\StoreProductRequest;
 use App\Http\Requests\Provider\UpdateProductRequest;
 use App\Http\Resources\ProductResource;
 use App\Models\Product;
+use App\Support\PublicMedia;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -83,7 +83,7 @@ class ProductController extends Controller
             $product->delete();
         });
 
-        Storage::disk('public')->deleteDirectory($product->filesDirectory());
+        app(PublicMedia::class)->deleteDirectory($product->filesDirectory());
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Product deleted.']);
 

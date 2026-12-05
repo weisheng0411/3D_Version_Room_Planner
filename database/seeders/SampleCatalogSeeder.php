@@ -7,9 +7,9 @@ use App\Enums\ProductCondition;
 use App\Enums\ProductStatus;
 use App\Enums\UserRole;
 use App\Models\User;
+use App\Support\PublicMedia;
 use Illuminate\Database\Seeder;
 use Illuminate\Http\File;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -69,7 +69,7 @@ class SampleCatalogSeeder extends Seeder
             ]);
 
             $product->forceFill([
-                'model_path' => Storage::disk('public')->putFileAs(
+                'model_path' => app(PublicMedia::class)->putFileAs(
                     $product->filesDirectory(),
                     new File(database_path("seeders/sample-models/{$piece['file']}.glb")),
                     $piece['file'].'.glb',

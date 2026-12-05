@@ -3,9 +3,9 @@
 namespace App\Http\Resources;
 
 use App\Models\Product;
+use App\Support\PublicMedia;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * @mixin Product
@@ -36,7 +36,7 @@ class ProductResource extends JsonResource
             'defect_notes' => $this->defect_notes,
             'status' => $this->status->value,
             'is_sample' => $this->is_sample,
-            'model_url' => $this->model_path === null ? null : Storage::disk('public')->url($this->model_path),
+            'model_url' => $this->model_path === null ? null : app(PublicMedia::class)->url($this->model_path),
             'model_format' => $this->model_path === null ? null : pathinfo($this->model_path, PATHINFO_EXTENSION),
             'provider_name' => $this->whenLoaded('provider', fn () => $this->provider->name),
             'placements_count' => $this->whenCounted('projectItems'),

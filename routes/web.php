@@ -7,11 +7,18 @@ use App\Http\Controllers\Customer\ProjectItemController;
 use App\Http\Controllers\Customer\ProjectLayoutController;
 use App\Http\Controllers\Customer\RoomPlannerController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\LocalDataImportController;
 use App\Http\Controllers\MarketplaceController;
 use App\Http\Controllers\Provider\DashboardController as ProviderDashboardController;
 use App\Http\Controllers\Provider\ProductController;
 use App\Http\Controllers\Provider\ProductPublicationController;
+use App\Http\Controllers\PublicMediaController;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
+
+Route::post('internal/local-data-import', LocalDataImportController::class)->withoutMiddleware([PreventRequestForgery::class]);
+
+Route::get('media/{path}', PublicMediaController::class)->where('path', '.+')->name('public-media');
 
 Route::inertia('/', 'welcome')->name('home');
 Route::inertia('budget-preview', 'budget/preview')->name('budget.preview');

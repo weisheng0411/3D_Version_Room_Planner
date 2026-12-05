@@ -11,10 +11,10 @@ use App\Http\Resources\ProductResource;
 use App\Models\DesignProject;
 use App\Models\Product;
 use App\Models\ProjectItem;
+use App\Support\PublicMedia;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -107,7 +107,7 @@ class DesignProjectController extends Controller
         Gate::authorize('delete', $project);
 
         $project->delete();
-        Storage::disk('public')->deleteDirectory($project->filesDirectory());
+        app(PublicMedia::class)->deleteDirectory($project->filesDirectory());
 
         Inertia::flash('toast', ['type' => 'success', 'message' => "“{$project->name}” deleted."]);
 
