@@ -2,6 +2,7 @@ import { router, usePage } from '@inertiajs/react';
 import { AlertCircle, CheckCircle2, Circle } from 'lucide-react';
 import { useState } from 'react';
 import StatusBadge from '@/components/provider/status-badge';
+import StepBadge from '@/components/provider/step-badge';
 import { SiteButton } from '@/components/site/site-button';
 import { cn } from '@/lib/utils';
 import {
@@ -50,14 +51,25 @@ export default function PublishPanel({ product, blockers }: Props) {
     return (
         <aside
             aria-labelledby="publish-heading"
+            data-step-section
             className="grid gap-5 rounded-[6px] border border-hairline bg-paper p-6"
         >
             <div className="flex items-center justify-between gap-3">
                 <h2
                     id="publish-heading"
-                    className="font-mono text-[11px] tracking-[0.16em] text-umber uppercase"
+                    className="flex scroll-mt-28 items-center gap-3 font-mono text-[11px] tracking-[0.16em] text-umber uppercase"
                 >
-                    Publishing
+                    <StepBadge
+                        number={5}
+                        state={
+                            isPublished
+                                ? 'done'
+                                : blockers.length === 0
+                                  ? 'next'
+                                  : 'todo'
+                        }
+                    />
+                    Step 5 · Publishing
                 </h2>
                 <StatusBadge status={product.status} />
             </div>

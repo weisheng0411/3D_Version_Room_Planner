@@ -21,6 +21,8 @@ export type Product = {
     status: 'draft' | 'published';
     is_sample: boolean;
     model_url: string | null;
+    /** A saved still of the model; listings show it instead of drawing the model. */
+    thumbnail_url: string | null;
     model_format: string | null;
     provider_name?: string;
     placements_count?: number;

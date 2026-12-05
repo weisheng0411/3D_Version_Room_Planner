@@ -26,6 +26,7 @@ export default function ProductCard({ product, onPreview, children }: Props) {
             >
                 <ModelThumbnail
                     url={product.model_url}
+                    imageUrl={product.thumbnail_url}
                     size={{
                         length: product.length_m,
                         width: product.width_m,

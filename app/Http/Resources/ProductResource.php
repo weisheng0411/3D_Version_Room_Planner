@@ -37,6 +37,7 @@ class ProductResource extends JsonResource
             'status' => $this->status->value,
             'is_sample' => $this->is_sample,
             'model_url' => $this->model_path === null ? null : Storage::disk('public')->url($this->model_path),
+            'thumbnail_url' => $this->thumbnail_path === null ? null : Storage::disk('public')->url($this->thumbnail_path),
             'model_format' => $this->model_path === null ? null : pathinfo($this->model_path, PATHINFO_EXTENSION),
             'provider_name' => $this->whenLoaded('provider', fn () => $this->provider->name),
             'placements_count' => $this->whenCounted('projectItems'),

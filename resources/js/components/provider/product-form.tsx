@@ -1,17 +1,32 @@
 import { useForm } from '@inertiajs/react';
-import { ArrowUpRight, Box, FileCheck2, Sparkles, X } from 'lucide-react';
+import { ArrowUpRight, Box, FileCheck2, Send, Sparkles, X } from 'lucide-react';
 import type { FormEvent } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import FileDrop from '@/components/provider/file-drop';
+import {
+    CategoryPicker,
+    CharacterCount,
+    ConditionPicker,
+    DescriptionGuide,
+    DetailGroup,
+} from '@/components/provider/details-fields';
+import FormStepper, {
+    spotlight,
+    stepStates,
+} from '@/components/provider/form-stepper';
+import type { FormStep } from '@/components/provider/form-stepper';
+import ModelSizeHelper from '@/components/provider/model-size-helper';
+import StepBadge from '@/components/provider/step-badge';
 import { SiteButton } from '@/components/site/site-button';
 import { TextAreaField, TextField } from '@/components/site/site-field';
-import { SelectField } from '@/components/site/site-field';
 import { display } from '@/components/site/site-text';
 import UploadProgress, { megabytes } from '@/components/studio/upload-progress';
 import FitNotice from '@/components/three/fit-notice';
 import ModelViewer from '@/components/three/model-viewer';
 import type { FitResult } from '@/lib/three/fit-model';
 import { forgetModel } from '@/lib/three/load-model';
+import { snapshot } from '@/lib/three/snapshot';
+import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import { store, update } from '@/routes/provider/products';
 import type { Option, Product } from '@/types';
@@ -31,6 +46,34 @@ type ProductFormData = {
     defect_notes: string;
     model: File | null;
 };
+
+/** The details publishing needs, by field and the name shown for it. */
+const DETAIL_FIELDS = [
+    ['name', 'Name'],
+    ['brand', 'Brand'],
+    ['category', 'Category'],
+    ['price', 'Price'],
+    ['description', 'Description'],
+] as const;
+
+const SIZE_FIELDS = [
+    ['length_m', 'Length'],
+    ['width_m', 'Width'],
+    ['height_m', 'Height'],
+] as const;
+
+type MissingPart = {
+    label: string;
+    /** The id of the field or section to jump to. */
+    target: string;
+    field: keyof ProductFormData | null;
+    message: string;
+};
+
+/** The three size fields share one "Real size" chip in the save bar. */
+function chipLabel(part: MissingPart): string {
+    return part.target === 'size-heading' ? 'Real size' : part.label;
+}
 
 type Props = {
     categories: Option[];
@@ -66,8 +109,16 @@ export default function ProductForm({
     });
     const [fit, setFit] = useState<FitResult | null>(null);
     const [previewError, setPreviewError] = useState<string | null>(null);
+    const [isDrawingThumbnail, setIsDrawingThumbnail] = useState(false);
+    /** Which save button was pressed, so only that one shows it is working. */
+    const [intent, setIntent] = useState<'save' | 'publish'>('save');
+    /** Fields marked red because publishing needs them. */
+    const flagged = useRef(new Set<keyof ProductFormData>());
 
     const isSecondHand = form.data.condition === 'second_hand';
+    const parsedPrice = Number.parseFloat(form.data.price);
+    const price =
+        Number.isFinite(parsedPrice) && parsedPrice >= 0 ? parsedPrice : null;
     const localUrl = useMemo(
         () => (form.data.model ? URL.createObjectURL(form.data.model) : null),
         [form.data.model],
@@ -89,6 +140,22 @@ export default function ProductForm({
     const height = positive(form.data.height_m);
     const statedSize =
         length && width && height ? { length, width, height } : undefined;
+
+    /** Start a new "Prompt: " line in the description and put the cursor there. */
+    function addDescriptionLine(prompt: string) {
+        const current = form.data.description.replace(/\s+$/, '');
+        const next = `${current}${current ? '\n' : ''}${prompt}: `;
+
+        form.setData('description', next);
+        window.requestAnimationFrame(() => {
+            const field = document.getElementById('description');
+
+            if (field instanceof HTMLTextAreaElement) {
+                field.focus();
+                field.setSelectionRange(next.length, next.length);
+            }
+        });
+    }
 
     function chooseModel(files: File[]) {
         const file = files[0];
@@ -113,8 +180,45 @@ export default function ProductForm({
         form.setData('model', file);
     }
 
-    function submit(event: FormEvent) {
+    /**
+     * A still of the model to save with the product, so listings show a
+     * picture instead of drawing the full model. Made when the model is new
+     * or the product has no picture yet; null when it cannot be drawn.
+     */
+    async function drawThumbnail(): Promise<File | null> {
+        const needsThumbnail =
+            form.data.model !== null || !product?.thumbnail_url;
+
+        if (!needsThumbnail || !previewUrl || !statedSize || previewError) {
+            return null;
+        }
+
+        setIsDrawingThumbnail(true);
+
+        try {
+            const image = await snapshot(previewUrl, statedSize);
+            const blob = await (await fetch(image)).blob();
+
+            return new File(
+                [blob],
+                `thumbnail.${blob.type.split('/')[1] ?? 'png'}`,
+                {
+                    type: blob.type,
+                },
+            );
+        } catch {
+            return null;
+        } finally {
+            setIsDrawingThumbnail(false);
+        }
+    }
+
+    async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
+
+        const submitter = (event.nativeEvent as SubmitEvent).submitter;
+        const wantsPublish = submitter?.dataset.intent === 'publish';
+        setIntent(wantsPublish ? 'publish' : 'save');
 
         if (previewError && form.data.model) {
             form.setError(
@@ -129,67 +233,262 @@ export default function ProductForm({
             preserveScroll: true,
             onSuccess: () => form.reset('model'),
         };
+        const thumbnail = await drawThumbnail();
+
+        form.transform((data) => ({
+            ...data,
+            ...(thumbnail ? { thumbnail } : {}),
+            ...(wantsPublish ? { publish: true } : {}),
+            ...(product ? { _method: 'put' } : {}),
+        }));
 
         if (product) {
-            form.transform((data) => ({ ...data, _method: 'put' }));
             form.post(update(product.id).url, options);
         } else {
             form.post(store().url, options);
         }
     }
 
+    const steps: FormStep[] = [
+        {
+            key: 'details',
+            label: 'Details',
+            hint: 'Fill in the name, brand, category, price, condition and description.',
+            target: 'details-heading',
+            done: (
+                ['name', 'brand', 'category', 'price', 'description'] as const
+            ).every((field) => form.data[field].trim() !== ''),
+        },
+        {
+            key: 'model',
+            label: '3D model',
+            hint: 'Upload the piece’s .glb or .gltf file on the right.',
+            target: 'model-heading',
+            done: previewUrl !== null && !previewError,
+        },
+        {
+            key: 'size',
+            label: 'Real size',
+            hint: 'Use “Measured from your 3D model”, or type one real measurement.',
+            target: 'size-heading',
+            done: statedSize !== undefined && fit?.strategy === 'exact',
+        },
+        {
+            key: 'save',
+            label: 'Save',
+            hint:
+                product?.status === 'published'
+                    ? 'Press “Save changes” at the bottom of the page.'
+                    : 'Press “Save as draft” or “Save & publish” at the bottom of the page.',
+            target: 'save-bar',
+            done: product !== undefined && !form.isDirty,
+        },
+        {
+            key: 'publish',
+            label: 'Publish',
+            hint: 'Press “Save & publish” at the bottom, or Publish in the panel at the top.',
+            target: 'save-bar',
+            done: product?.status === 'published' && !form.isDirty,
+        },
+    ];
+    const states = stepStates(steps);
+    const isLive = product?.status === 'published';
+    /**
+     * Everything publishing still needs, in form order. Each names its
+     * field (to mark it) or just its section (to jump there).
+     */
+    const missing: MissingPart[] = [
+        ...DETAIL_FIELDS.filter(
+            ([field]) => form.data[field].trim() === '',
+        ).map(([field, label]) => ({
+            label,
+            target: field,
+            field,
+            message: `Fill in the ${label.toLowerCase()} to publish.`,
+        })),
+        ...(previewUrl === null || previewError
+            ? [
+                  {
+                      label: '3D model',
+                      target: 'model-heading',
+                      field: 'model' as const,
+                      message: previewError
+                          ? 'This model could not be opened. Choose another file to publish.'
+                          : 'Upload the 3D model (.glb or .gltf) to publish.',
+                  },
+              ]
+            : []),
+        ...(states[2] !== 'done'
+            ? SIZE_FIELDS.filter(([field]) => !positive(form.data[field]))
+                  .map(([field, label]): MissingPart => ({
+                      label,
+                      target: 'size-heading',
+                      field,
+                      message: `Enter the real ${label.toLowerCase()} in metres.`,
+                  }))
+                  .concat(
+                      statedSize && previewUrl && !previewError
+                          ? [
+                                {
+                                    label: 'Real size',
+                                    target: 'size-heading',
+                                    field: null,
+                                    message: '',
+                                },
+                            ]
+                          : [],
+                  )
+            : []),
+    ];
+    const canPublish = missing.length === 0;
+    const missingFields = missing
+        .map((part) => part.field)
+        .filter((field) => field !== null)
+        .join(',');
+
+    /** A field marked by showMissing clears as soon as it is filled in. */
+    useEffect(() => {
+        const stillMissing = missingFields.split(',');
+        const filled = [...flagged.current].filter(
+            (field) => !stillMissing.includes(field),
+        );
+
+        if (filled.length > 0) {
+            filled.forEach((field) => flagged.current.delete(field));
+            form.clearErrors(...filled);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [missingFields]);
+
+    /** Outline a missing part's section and put the cursor in its field. */
+    function jumpTo(part: MissingPart) {
+        spotlight(part.target);
+        const field = part.field ? document.getElementById(part.field) : null;
+
+        if (
+            field instanceof HTMLInputElement ||
+            field instanceof HTMLTextAreaElement ||
+            field instanceof HTMLSelectElement
+        ) {
+            window.setTimeout(() => field.focus({ preventScroll: true }), 400);
+        }
+    }
+
+    /**
+     * The grey "Save & publish" was pressed: mark every missing field in red
+     * and outline the first section that needs work.
+     */
+    function showMissing() {
+        missing.forEach((part) => {
+            if (part.field && part.message) {
+                flagged.current.add(part.field);
+                form.setError(part.field, part.message);
+            }
+        });
+
+        if (missing[0]) {
+            jumpTo(missing[0]);
+        }
+    }
+    const publishError = (form.errors as Record<string, string | undefined>)
+        .publish;
+    /** The bar calls for a save once the steps before it are done or edits wait. */
+    const saveIsUrgent =
+        !form.hasErrors &&
+        !form.processing &&
+        (states[3] === 'next' || (product !== undefined && form.isDirty));
+
     return (
         <form onSubmit={submit} noValidate className="grid gap-10">
+            <FormStepper steps={steps} />
+
             <div className="grid gap-12 lg:grid-cols-12 lg:gap-10">
                 <section
                     aria-labelledby="details-heading"
+                    data-step-section
                     className="grid content-start gap-6 lg:col-span-6"
                 >
                     <h2
                         id="details-heading"
-                        className={cn(display, 'text-3xl')}
+                        className={cn(
+                            display,
+                            'flex scroll-mt-28 items-center gap-3 text-3xl',
+                        )}
                     >
+                        <StepBadge number={1} state={states[0]} />
                         Details
                     </h2>
 
-                    <div className="grid gap-6 sm:grid-cols-2">
-                        <TextField
-                            id="name"
-                            label="Product name"
-                            value={form.data.name}
-                            onChange={(event) =>
-                                form.setData('name', event.target.value)
-                            }
-                            error={form.errors.name}
-                            placeholder="Oak sideboard"
-                            required
-                        />
-                        <TextField
-                            id="brand"
-                            label="Brand"
-                            value={form.data.brand}
-                            onChange={(event) =>
-                                form.setData('brand', event.target.value)
-                            }
-                            error={form.errors.brand}
-                            placeholder="Brand or maker"
-                            required
-                        />
-                        <SelectField
-                            id="category"
-                            label="Category"
+                    <p className="-mt-2 text-sm text-umber">
+                        What customers read before they place it in a room.
+                    </p>
+
+                    <DetailGroup
+                        title="The basics"
+                        hint="The name and maker shown on its listing."
+                    >
+                        <div className="grid gap-5 sm:grid-cols-2">
+                            <TextField
+                                id="name"
+                                label="Product name"
+                                value={form.data.name}
+                                onChange={(event) =>
+                                    form.setData('name', event.target.value)
+                                }
+                                error={form.errors.name}
+                                aside={
+                                    <CharacterCount
+                                        value={form.data.name}
+                                        max={120}
+                                    />
+                                }
+                                maxLength={120}
+                                placeholder="Oak sideboard"
+                                required
+                            />
+                            <TextField
+                                id="brand"
+                                label="Brand"
+                                value={form.data.brand}
+                                onChange={(event) =>
+                                    form.setData('brand', event.target.value)
+                                }
+                                error={form.errors.brand}
+                                aside={
+                                    <CharacterCount
+                                        value={form.data.brand}
+                                        max={120}
+                                    />
+                                }
+                                maxLength={120}
+                                placeholder="Brand or maker"
+                                required
+                            />
+                        </div>
+                    </DetailGroup>
+
+                    <DetailGroup
+                        title="Type"
+                        hint="Customers filter the catalogue by this."
+                    >
+                        <CategoryPicker
+                            categories={categories}
                             value={form.data.category}
-                            onChange={(event) =>
-                                form.setData('category', event.target.value)
-                            }
-                            options={categories}
-                            placeholder="Choose a category"
                             error={form.errors.category}
-                            required
+                            onChange={(value) =>
+                                form.setData('category', value)
+                            }
                         />
+                    </DetailGroup>
+
+                    <DetailGroup
+                        title="Price and condition"
+                        hint="Room budgets add up the price of every piece."
+                    >
                         <TextField
                             id="price"
-                            label="Price (RM)"
+                            label="Price"
+                            prefix="RM"
                             type="number"
                             inputMode="decimal"
                             min={0}
@@ -199,58 +498,96 @@ export default function ProductForm({
                                 form.setData('price', event.target.value)
                             }
                             error={form.errors.price}
+                            aside={
+                                price !== null && (
+                                    <span className="text-xs text-umber tabular-nums">
+                                        Shows as {formatMoney(price)}
+                                    </span>
+                                )
+                            }
                             placeholder="1200"
                             required
                         />
-                    </div>
-
-                    <fieldset className="grid gap-3">
-                        <legend className="mb-2 text-sm font-medium text-espresso">
-                            Condition
-                        </legend>
-                        <div className="grid grid-cols-2 gap-3">
-                            {conditions.map((condition) => (
-                                <label
-                                    key={condition.value}
-                                    className={cn(
-                                        'flex h-12 cursor-pointer items-center gap-3 rounded-[6px] border bg-paper px-4 text-sm transition-colors',
-                                        'has-[:focus-visible]:shadow-[0_0_0_3px_rgb(180_83_42/0.18)]',
-                                        form.data.condition === condition.value
-                                            ? 'border-brand text-espresso'
-                                            : 'border-hairline text-umber hover:border-espresso/30',
-                                    )}
-                                >
-                                    <input
-                                        type="radio"
-                                        name="condition"
-                                        value={condition.value}
-                                        checked={
-                                            form.data.condition ===
-                                            condition.value
-                                        }
-                                        onChange={() =>
-                                            form.setData(
-                                                'condition',
-                                                condition.value,
-                                            )
-                                        }
-                                        className="size-4 accent-[var(--color-brand)]"
-                                    />
-                                    {condition.label}
-                                </label>
-                            ))}
-                        </div>
-                        {form.errors.condition && (
-                            <p role="alert" className="text-sm text-warning">
-                                {form.errors.condition}
-                            </p>
+                        <ConditionPicker
+                            conditions={conditions}
+                            value={form.data.condition}
+                            error={form.errors.condition}
+                            onChange={(value) =>
+                                form.setData('condition', value)
+                            }
+                        />
+                        {isSecondHand && (
+                            <TextAreaField
+                                id="defect_notes"
+                                label="Wear and defects"
+                                aside={
+                                    <span className="text-xs text-umber">
+                                        Optional · builds trust
+                                    </span>
+                                }
+                                value={form.data.defect_notes}
+                                onChange={(event) =>
+                                    form.setData(
+                                        'defect_notes',
+                                        event.target.value,
+                                    )
+                                }
+                                error={form.errors.defect_notes}
+                                placeholder="Scratch on the left door, faded top."
+                                className="min-h-20"
+                            />
                         )}
-                    </fieldset>
+                    </DetailGroup>
 
-                    <fieldset className="grid gap-3">
-                        <legend className="mb-2 text-sm font-medium text-espresso">
+                    <DetailGroup
+                        title="Description"
+                        hint="Materials, finish and what makes it good."
+                    >
+                        <TextAreaField
+                            id="description"
+                            label="Description"
+                            value={form.data.description}
+                            onChange={(event) =>
+                                form.setData('description', event.target.value)
+                            }
+                            error={form.errors.description}
+                            aside={
+                                <CharacterCount
+                                    value={form.data.description}
+                                    max={2000}
+                                />
+                            }
+                            maxLength={2000}
+                            placeholder="Solid oak frame with a natural oil finish. Three soft-close drawers."
+                            className="min-h-36"
+                            required
+                        />
+                        <DescriptionGuide
+                            value={form.data.description}
+                            onAdd={addDescriptionLine}
+                        />
+                    </DetailGroup>
+
+                    <fieldset
+                        id="size-heading"
+                        data-step-section
+                        className={cn(
+                            'grid scroll-mt-28 gap-3 rounded-[6px] p-4 ring-1 transition-colors ring-inset',
+                            states[2] === 'next'
+                                ? 'bg-paper ring-2 ring-brand/60'
+                                : 'ring-hairline',
+                        )}
+                    >
+                        <legend className="sr-only">
                             Real size, in metres
                         </legend>
+                        <p
+                            aria-hidden="true"
+                            className="flex items-center gap-3 text-sm font-medium text-espresso"
+                        >
+                            <StepBadge number={3} state={states[2]} />
+                            Real size, in metres
+                        </p>
                         <div className="grid grid-cols-3 gap-3">
                             {(
                                 [
@@ -281,48 +618,37 @@ export default function ProductForm({
                             The 3D model is scaled to this size in every
                             customer’s room.
                         </p>
+                        {previewUrl && !previewError && (
+                            <ModelSizeHelper
+                                modelUrl={previewUrl}
+                                statedSize={statedSize}
+                                onApply={(size) =>
+                                    form.setData((data) => ({
+                                        ...data,
+                                        length_m: size.length.toFixed(2),
+                                        width_m: size.width.toFixed(2),
+                                        height_m: size.height.toFixed(2),
+                                    }))
+                                }
+                            />
+                        )}
                     </fieldset>
-
-                    <TextAreaField
-                        id="description"
-                        label="Description"
-                        value={form.data.description}
-                        onChange={(event) =>
-                            form.setData('description', event.target.value)
-                        }
-                        error={form.errors.description}
-                        placeholder="Materials, finish, what makes it good."
-                        required
-                    />
-
-                    {isSecondHand && (
-                        <TextAreaField
-                            id="defect_notes"
-                            label="Wear and defects"
-                            aside={
-                                <span className="text-xs text-umber">
-                                    Optional
-                                </span>
-                            }
-                            value={form.data.defect_notes}
-                            onChange={(event) =>
-                                form.setData('defect_notes', event.target.value)
-                            }
-                            error={form.errors.defect_notes}
-                            placeholder="Scratch on the left door, faded top."
-                        />
-                    )}
                 </section>
 
                 <section
                     aria-labelledby="model-heading"
+                    data-step-section
                     className="grid content-start gap-5 lg:col-span-6"
                 >
                     <div className="flex flex-wrap items-end justify-between gap-3">
                         <h2
                             id="model-heading"
-                            className={cn(display, 'text-3xl')}
+                            className={cn(
+                                display,
+                                'flex scroll-mt-28 items-center gap-3 text-3xl',
+                            )}
                         >
+                            <StepBadge number={2} state={states[1]} />
                             3D model
                         </h2>
                         <a
@@ -431,7 +757,16 @@ export default function ProductForm({
                 </section>
             </div>
 
-            <div className="sticky bottom-0 z-10 -mx-5 grid gap-3 border-t border-hairline bg-canvas/95 px-5 py-4 backdrop-blur-md sm:-mx-10 sm:px-10">
+            <div
+                id="save-bar"
+                data-step-section
+                className={cn(
+                    'sticky bottom-0 z-10 -mx-5 grid scroll-mt-28 gap-3 px-5 py-4 backdrop-blur-md transition-colors sm:-mx-10 sm:px-10',
+                    saveIsUrgent
+                        ? 'border-t-2 border-brand bg-paper/95 shadow-[0_-16px_36px_-24px_rgb(43_33_24/0.45)]'
+                        : 'border-t-2 border-brand/35 bg-paper/95 shadow-[0_-12px_30px_-26px_rgb(43_33_24/0.4)]',
+                )}
+            >
                 {form.progress && (
                     <UploadProgress
                         percentage={form.progress.percentage ?? 0}
@@ -439,30 +774,166 @@ export default function ProductForm({
                     />
                 )}
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                    <p
-                        role="status"
-                        className={cn(
-                            'text-sm',
-                            form.hasErrors ? 'text-warning' : 'text-umber',
+                    <div role="status" className="flex items-center gap-3">
+                        <StepBadge number={4} state={states[3]} />
+                        <span className="grid gap-0.5">
+                            <span className="font-mono text-[11px] tracking-[0.16em] text-umber uppercase">
+                                {isLive
+                                    ? 'Step 4 · Save'
+                                    : 'Steps 4 & 5 · Save or publish'}
+                            </span>
+                            <span
+                                className={cn(
+                                    'text-sm font-medium sm:text-base',
+                                    form.hasErrors
+                                        ? 'text-warning'
+                                        : saveIsUrgent
+                                          ? 'text-brand-strong'
+                                          : 'text-espresso',
+                                )}
+                            >
+                                {publishError
+                                    ? publishError
+                                    : form.hasErrors
+                                      ? 'Some fields need attention. Check the red notes above.'
+                                      : form.recentlySuccessful
+                                        ? 'Saved.'
+                                        : form.isDirty && product
+                                          ? isLive
+                                              ? 'You have unsaved changes. Save them to update the live listing.'
+                                              : 'You have unsaved changes. Save as a draft, or save and publish.'
+                                          : isLive
+                                            ? 'All changes saved. This piece is live.'
+                                            : product
+                                              ? 'Saved as a draft. Publish when you’re ready.'
+                                              : states[3] === 'next'
+                                                ? 'Steps 1 to 3 are done. Save as a draft, or publish now.'
+                                                : 'Finish steps 1 to 3, then save here.'}
+                            </span>
+                        </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                        {isLive ? (
+                            <SiteButton
+                                type="submit"
+                                scale="lg"
+                                data-intent="save"
+                                isLoading={
+                                    form.processing || isDrawingThumbnail
+                                }
+                                loadingLabel={
+                                    isDrawingThumbnail
+                                        ? 'Preparing picture…'
+                                        : form.progress
+                                          ? 'Uploading…'
+                                          : 'Saving…'
+                                }
+                                className={cn(
+                                    saveIsUrgent &&
+                                        'shadow-[0_0_0_4px_rgb(180_83_42/0.18)]',
+                                )}
+                                data-test="save-product-button"
+                            >
+                                Save changes
+                            </SiteButton>
+                        ) : (
+                            <>
+                                <SiteButton
+                                    type="submit"
+                                    scale="lg"
+                                    variant="outline"
+                                    data-intent="save"
+                                    isLoading={
+                                        intent === 'save' &&
+                                        (form.processing || isDrawingThumbnail)
+                                    }
+                                    loadingLabel={
+                                        isDrawingThumbnail
+                                            ? 'Preparing picture…'
+                                            : form.progress
+                                              ? 'Uploading…'
+                                              : 'Saving…'
+                                    }
+                                    disabled={
+                                        form.processing || isDrawingThumbnail
+                                    }
+                                    data-test="save-product-button"
+                                >
+                                    Save as draft
+                                </SiteButton>
+                                <SiteButton
+                                    type={canPublish ? 'submit' : 'button'}
+                                    scale="lg"
+                                    data-intent="publish"
+                                    onClick={
+                                        canPublish ? undefined : showMissing
+                                    }
+                                    aria-disabled={!canPublish || undefined}
+                                    aria-describedby={
+                                        canPublish
+                                            ? undefined
+                                            : 'publish-missing'
+                                    }
+                                    isLoading={
+                                        intent === 'publish' &&
+                                        (form.processing || isDrawingThumbnail)
+                                    }
+                                    loadingLabel={
+                                        isDrawingThumbnail
+                                            ? 'Preparing picture…'
+                                            : form.progress
+                                              ? 'Uploading…'
+                                              : 'Publishing…'
+                                    }
+                                    disabled={
+                                        form.processing || isDrawingThumbnail
+                                    }
+                                    className={cn(
+                                        canPublish
+                                            ? saveIsUrgent &&
+                                                  'shadow-[0_0_0_4px_rgb(180_83_42/0.18)]'
+                                            : 'bg-espresso/10 text-umber hover:bg-espresso/15',
+                                    )}
+                                    data-test="save-and-publish-button"
+                                >
+                                    <Send
+                                        className="size-4"
+                                        aria-hidden="true"
+                                    />
+                                    Save &amp; publish
+                                </SiteButton>
+                            </>
                         )}
-                    >
-                        {form.hasErrors
-                            ? 'Some fields need attention.'
-                            : form.recentlySuccessful
-                              ? 'Saved.'
-                              : form.isDirty
-                                ? 'Unsaved changes.'
-                                : ''}
-                    </p>
-                    <SiteButton
-                        type="submit"
-                        isLoading={form.processing}
-                        loadingLabel={form.progress ? 'Uploading…' : 'Saving…'}
-                        data-test="save-product-button"
-                    >
-                        {product ? 'Save changes' : 'Save as draft'}
-                    </SiteButton>
+                    </div>
                 </div>
+                {!isLive && !canPublish && (
+                    <p
+                        id="publish-missing"
+                        className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-umber"
+                        data-test="publish-missing"
+                    >
+                        <span>To publish, still needed:</span>
+                        {missing
+                            .filter(
+                                (part, index, all) =>
+                                    all.findIndex(
+                                        (other) =>
+                                            chipLabel(other) ===
+                                            chipLabel(part),
+                                    ) === index,
+                            )
+                            .map((part) => (
+                                <button
+                                    key={chipLabel(part)}
+                                    type="button"
+                                    onClick={() => jumpTo(part)}
+                                    className="inline-flex h-7 items-center rounded-full bg-brand/[0.08] px-2.5 text-xs font-medium text-brand-strong ring-1 ring-brand/25 transition-colors hover:bg-brand/15"
+                                >
+                                    {chipLabel(part)}
+                                </button>
+                            ))}
+                    </p>
+                )}
             </div>
         </form>
     );

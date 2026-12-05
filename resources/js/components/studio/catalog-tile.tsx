@@ -24,6 +24,7 @@ export default function CatalogTile({ product, onPreview, onAdd }: Props) {
             >
                 <ModelThumbnail
                     url={product.model_url}
+                    imageUrl={product.thumbnail_url}
                     size={{
                         length: product.length_m,
                         width: product.width_m,

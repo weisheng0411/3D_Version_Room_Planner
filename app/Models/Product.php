@@ -32,6 +32,7 @@ use Illuminate\Support\Str;
  * @property float $height_m
  * @property string|null $defect_notes
  * @property string|null $model_path
+ * @property string|null $thumbnail_path
  * @property ProductStatus $status
  * @property bool $is_sample
  * @property Carbon|null $created_at
@@ -127,6 +128,29 @@ class Product extends Model
                 'public',
             ),
         ]);
+
+        if ($previous !== null) {
+            Storage::disk('public')->delete($previous);
+        }
+
+        $this->replaceThumbnail(null);
+    }
+
+    /**
+     * Store the still picture of the model, or drop it when there is none
+     * (a replaced model makes the old picture wrong).
+     */
+    public function replaceThumbnail(?UploadedFile $thumbnail): void
+    {
+        $previous = $this->thumbnail_path;
+
+        $this->forceFill([
+            'thumbnail_path' => $thumbnail?->storeAs(
+                $this->filesDirectory(),
+                'thumbnail-'.Str::uuid().'.'.strtolower($thumbnail->extension()),
+                'public',
+            ),
+        ])->save();
 
         if ($previous !== null) {
             Storage::disk('public')->delete($previous);
