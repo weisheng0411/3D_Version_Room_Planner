@@ -48,7 +48,7 @@ export default function ModelThumbnail({ url, size, alt, className }: Props) {
     return (
         <div
             className={cn(
-                'relative grid place-items-center overflow-hidden bg-canvas',
+                'relative grid place-items-center overflow-hidden bg-backdrop',
                 className,
             )}
         >

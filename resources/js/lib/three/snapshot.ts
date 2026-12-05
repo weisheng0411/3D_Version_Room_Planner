@@ -35,12 +35,16 @@ export function snapshot(url: string, size: Dimensions): Promise<string> {
         if (!renderer || !scene) {
             renderer = new WebGLRenderer({
                 antialias: true,
+                alpha: true,
                 preserveDrawingBuffer: true,
             });
+            renderer.setClearColor(0x000000, 0);
             renderer.setSize(WIDTH, HEIGHT);
             renderer.outputColorSpace = SRGBColorSpace;
             renderer.toneMapping = ACESFilmicToneMapping;
             scene = stageScene();
+            // Transparent, so the page decides the plain backdrop behind the piece.
+            scene.background = null;
             addLights(scene, renderer);
         }
 

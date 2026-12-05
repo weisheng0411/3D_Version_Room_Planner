@@ -3,6 +3,7 @@ import {
     ArrowLeft,
     ArrowUpDown,
     Camera,
+    ChevronDown,
     Download,
     Minimize2,
     Maximize2,
@@ -15,14 +16,13 @@ import {
 } from 'lucide-react';
 import type { FormEvent, ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { SelectField } from '@/components/site/site-field';
 import { SiteButton, SiteLink } from '@/components/site/site-button';
 import {
     ConditionBadge,
     SampleBadge,
 } from '@/components/studio/product-badges';
+import CatalogTile from '@/components/studio/catalog-tile';
 import PageHeader from '@/components/studio/page-header';
-import ProductCard from '@/components/studio/product-card';
 import ProductDetailDialog from '@/components/studio/product-detail-dialog';
 import ProjectActions from '@/components/studio/project-actions';
 import { formatMoney } from '@/lib/money';
@@ -123,7 +123,7 @@ export default function ShowProject({
     );
     const categories = useMemo(
         () => [
-            { value: '', label: 'All categories' },
+            { value: '', label: 'All types' },
             ...new Map(
                 catalog.map((p) => [
                     p.category,
@@ -473,46 +473,48 @@ export default function ShowProject({
                 <main className="mx-auto min-h-0 max-w-none flex-1 px-5 py-5 sm:px-10 lg:py-8">
                     <div className="grid gap-4 lg:grid-cols-[280px_1fr_320px] lg:gap-4">
                         {/* Left: Catalogue */}
-                        <aside className="grid gap-4 overflow-y-auto lg:sticky lg:top-[6rem] lg:max-h-[calc(100vh-7rem)]">
-                            <div className="grid gap-3 rounded-[6px] border border-hairline bg-paper p-4">
-                                <h2 className="font-mono text-[11px] tracking-[0.16em] text-umber uppercase">
-                                    Furniture catalogue
-                                </h2>
-                                <div className="grid gap-2">
-                                    <div className="relative">
-                                        <Search
-                                            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-umber"
-                                            aria-hidden="true"
-                                        />
-                                        <input
-                                            type="search"
-                                            value={search}
-                                            onChange={(event) =>
-                                                setSearch(event.target.value)
-                                            }
-                                            placeholder="Search by name…"
-                                            className="h-10 w-full rounded-[6px] border border-hairline bg-canvas pr-4 pl-10 text-sm placeholder:text-umber/45 focus:border-espresso/60 focus:outline-none"
-                                        />
-                                    </div>
-                                    <SelectField
-                                        id="cat-filter"
+                        <aside className="grid min-w-0 grid-cols-1 content-start overflow-x-hidden overflow-y-auto rounded-[6px] border border-hairline bg-paper lg:sticky lg:top-[6rem] lg:max-h-[calc(100vh-7rem)]">
+                            <div className="sticky top-0 z-10 grid gap-2.5 border-b border-hairline bg-paper/95 p-3 backdrop-blur">
+                                <div className="flex items-baseline justify-between gap-3">
+                                    <h2 className="font-mono text-[11px] tracking-[0.16em] text-umber uppercase">
+                                        Furniture catalogue
+                                    </h2>
+                                    <span className="text-xs text-umber tabular-nums">
+                                        {filteredCatalog.length}{' '}
+                                        {filteredCatalog.length === 1
+                                            ? 'piece'
+                                            : 'pieces'}
+                                    </span>
+                                </div>
+                                <div className="relative">
+                                    <Search
+                                        className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-umber"
+                                        aria-hidden="true"
+                                    />
+                                    <input
+                                        type="search"
+                                        value={search}
+                                        onChange={(event) =>
+                                            setSearch(event.target.value)
+                                        }
+                                        placeholder="Search by name…"
+                                        aria-label="Search furniture by name"
+                                        className="h-9 w-full rounded-[6px] border border-hairline bg-canvas pr-3 pl-9 text-sm placeholder:text-umber/45 focus:border-espresso/60 focus:outline-none"
+                                    />
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                    <CompactSelect
                                         label="Category"
                                         value={filterCategory}
-                                        onChange={(event) =>
-                                            setFilterCategory(
-                                                event.target.value,
-                                            )
-                                        }
+                                        onChange={setFilterCategory}
                                         options={categories}
-                                        className="h-10"
                                     />
-                                    <SelectField
-                                        id="cond-filter"
+                                    <CompactSelect
                                         label="Condition"
                                         value={filterCondition}
-                                        onChange={(event) =>
+                                        onChange={(value) =>
                                             setFilterCondition(
-                                                event.target.value as
+                                                value as
                                                     | 'new'
                                                     | 'second_hand'
                                                     | '',
@@ -521,51 +523,40 @@ export default function ShowProject({
                                         options={[
                                             {
                                                 value: '',
-                                                label: 'New and second-hand',
+                                                label: 'New & used',
                                             },
-                                            { value: 'new', label: 'New only' },
+                                            { value: 'new', label: 'New' },
                                             {
                                                 value: 'second_hand',
-                                                label: 'Second-hand only',
+                                                label: 'Second-hand',
                                             },
                                         ]}
-                                        className="h-10"
                                     />
                                 </div>
                             </div>
 
                             {filteredCatalog.length === 0 ? (
-                                <p className="py-8 text-center text-sm text-umber">
+                                <p className="px-3 py-10 text-center text-sm text-umber">
                                     {search || filterCategory || filterCondition
                                         ? 'No pieces match.'
                                         : 'Nothing published yet.'}
                                 </p>
                             ) : (
-                                <ul className="grid gap-4">
+                                <ul className="grid grid-cols-2 gap-x-2.5 gap-y-4 p-3">
                                     {filteredCatalog.map((product) => (
-                                        <li key={product.id}>
-                                            <ProductCard
+                                        <li
+                                            key={product.id}
+                                            className="min-w-0"
+                                        >
+                                            <CatalogTile
                                                 product={product}
                                                 onPreview={() =>
                                                     setPreviewing(product)
                                                 }
-                                            >
-                                                <SiteButton
-                                                    variant="primary"
-                                                    scale="md"
-                                                    onClick={() =>
-                                                        addFromCatalog(product)
-                                                    }
-                                                    className="w-full"
-                                                    data-test={`add-${product.id}`}
-                                                >
-                                                    <Plus
-                                                        className="size-4"
-                                                        aria-hidden="true"
-                                                    />
-                                                    Add to Room
-                                                </SiteButton>
-                                            </ProductCard>
+                                                onAdd={() =>
+                                                    addFromCatalog(product)
+                                                }
+                                            />
                                         </li>
                                     ))}
                                 </ul>
@@ -700,8 +691,8 @@ export default function ShowProject({
                         </section>
 
                         {/* Right: Properties */}
-                        <aside className="grid gap-4 overflow-y-auto lg:sticky lg:top-[6rem] lg:max-h-[calc(100vh-7rem)]">
-                            <div className="grid gap-4 rounded-[6px] border border-hairline bg-paper p-4">
+                        <aside className="grid min-w-0 grid-cols-1 content-start gap-4 overflow-x-hidden overflow-y-auto lg:sticky lg:top-[6rem] lg:max-h-[calc(100vh-7rem)]">
+                            <div className="grid min-w-0 gap-4 rounded-[6px] border border-hairline bg-paper p-4">
                                 <div className="flex items-baseline justify-between gap-3">
                                     <h2 className="font-mono text-[11px] tracking-[0.16em] text-umber uppercase">
                                         Project
@@ -715,15 +706,19 @@ export default function ShowProject({
                                     />
                                 </div>
                                 <dl className="grid gap-3 text-sm">
-                                    <div className="flex justify-between">
-                                        <dt className="text-umber">Name</dt>
-                                        <dd className="font-medium">
+                                    <div className="flex justify-between gap-3">
+                                        <dt className="shrink-0 text-umber">
+                                            Name
+                                        </dt>
+                                        <dd className="min-w-0 text-right font-medium break-words">
                                             {project.name}
                                         </dd>
                                     </div>
-                                    <div className="flex justify-between">
-                                        <dt className="text-umber">Room</dt>
-                                        <dd className="text-right font-medium">
+                                    <div className="flex justify-between gap-3">
+                                        <dt className="shrink-0 text-umber">
+                                            Room
+                                        </dt>
+                                        <dd className="min-w-0 text-right font-medium">
                                             {project.room_source === 'upload'
                                                 ? project.room_source_label
                                                 : `${project.room_length_m} × ${project.room_width_m} m · ${project.room_height_m} m`}
@@ -798,7 +793,7 @@ export default function ShowProject({
                                                             product={product}
                                                             className="shrink-0"
                                                         />
-                                                        <span className="truncate font-medium">
+                                                        <span className="min-w-0 truncate font-medium">
                                                             {product.name}
                                                         </span>
                                                         <span className="ml-auto shrink-0 tabular-nums">
@@ -1040,7 +1035,7 @@ function ProductProperties({
     const hasConflict = false; // Would need to pass conflicts
 
     return (
-        <div className="grid gap-4 rounded-[6px] border border-hairline bg-paper p-4">
+        <div className="grid min-w-0 gap-4 rounded-[6px] border border-hairline bg-paper p-4">
             <div className="flex items-start justify-between gap-3">
                 <div className="grid min-w-0 gap-1">
                     <h3 className="truncate font-serif text-2xl">
@@ -1109,7 +1104,7 @@ function ProductProperties({
                         const step = index === 1 ? 0.05 : 0.1;
 
                         return (
-                            <label key={axis} className="grid gap-1">
+                            <label key={axis} className="grid min-w-0 gap-1">
                                 <span className="text-xs text-umber">
                                     Pos {axis}
                                 </span>
@@ -1126,7 +1121,7 @@ function ProductProperties({
                                         // This would need a callback to update the scene
                                     }}
                                     step={step}
-                                    className="h-9 rounded-[6px] border border-hairline bg-canvas px-3 text-right text-sm focus:border-espresso/60 focus:outline-none"
+                                    className="h-9 w-full min-w-0 rounded-[6px] border border-hairline bg-canvas px-2 text-right text-sm tabular-nums focus:border-espresso/60 focus:outline-none"
                                 />
                             </label>
                         );
@@ -1150,7 +1145,7 @@ function ProductProperties({
                             type="number"
                             value={piece.rotation.toFixed(1)}
                             step={5}
-                            className="h-9 w-24 rounded-[6px] border border-hairline bg-canvas px-3 text-right text-sm focus:border-espresso/60 focus:outline-none"
+                            className="h-9 w-full min-w-0 flex-1 rounded-[6px] border border-hairline bg-canvas px-2 text-right text-sm tabular-nums focus:border-espresso/60 focus:outline-none"
                         />
                         <SiteButton
                             variant="light"
@@ -1177,7 +1172,7 @@ function ProductProperties({
                         ][index];
 
                         return (
-                            <label key={axis} className="grid gap-1">
+                            <label key={axis} className="grid min-w-0 gap-1">
                                 <span className="text-xs text-umber">
                                     Scale {axis}
                                 </span>
@@ -1198,7 +1193,7 @@ function ProductProperties({
                                     step={0.05}
                                     min={0.1}
                                     max={10}
-                                    className="h-9 rounded-[6px] border border-hairline bg-canvas px-3 text-right text-sm focus:border-espresso/60 focus:outline-none"
+                                    className="h-9 w-full min-w-0 rounded-[6px] border border-hairline bg-canvas px-2 text-right text-sm tabular-nums focus:border-espresso/60 focus:outline-none"
                                 />
                             </label>
                         );
@@ -1246,5 +1241,39 @@ function ProductProperties({
                 </SiteButton>
             </div>
         </div>
+    );
+}
+
+/** A small labelled dropdown that fits two to a row in the catalogue. */
+function CompactSelect({
+    label,
+    value,
+    onChange,
+    options,
+}: {
+    label: string;
+    value: string;
+    onChange: (value: string) => void;
+    options: Array<{ value: string; label: string }>;
+}) {
+    return (
+        <label className="relative min-w-0">
+            <span className="sr-only">{label}</span>
+            <select
+                value={value}
+                onChange={(event) => onChange(event.target.value)}
+                className="h-9 w-full min-w-0 appearance-none truncate rounded-[6px] border border-hairline bg-canvas pr-7 pl-2.5 text-[13px] text-espresso focus:border-espresso/60 focus:outline-none"
+            >
+                {options.map((option) => (
+                    <option key={option.value} value={option.value}>
+                        {option.label}
+                    </option>
+                ))}
+            </select>
+            <ChevronDown
+                className="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-umber/70"
+                aria-hidden="true"
+            />
+        </label>
     );
 }
