@@ -30,12 +30,14 @@ use Illuminate\Support\Str;
  * @property float|null $room_height_m
  * @property float|null $budget
  * @property string|null $thumbnail_path
+ * @property string|null $room_photo_path
+ * @property array{wall_colour: string, floor: string, openings: list<array{type: string, wall: string, offset: float, width: float, height: float, bottom: float}>}|null $room_style
  * @property int $conflict_count
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
 #[Fillable([
-    'name', 'room_source', 'room_length_m', 'room_width_m', 'room_height_m', 'budget',
+    'name', 'room_source', 'room_length_m', 'room_width_m', 'room_height_m', 'budget', 'room_style',
 ])]
 class DesignProject extends Model
 {
@@ -55,6 +57,7 @@ class DesignProject extends Model
             'room_width_m' => 'float',
             'room_height_m' => 'float',
             'budget' => 'float',
+            'room_style' => 'array',
             'conflict_count' => 'integer',
         ];
     }
@@ -117,14 +120,16 @@ class DesignProject extends Model
     }
 
     /**
-     * Store a room model generated elsewhere (e.g. Modly) from its raw .glb bytes.
+     * Keep the room photo the room was built from, moving it out of the drafts.
      */
-    public function storeGeneratedRoomModel(string $glb): void
+    public function keepRoomPhoto(string $draftPath): void
     {
-        $path = $this->filesDirectory().'/room-'.Str::uuid().'.glb';
-        app(PublicMedia::class)->put($path, $glb);
+        $disk = app(PublicMedia::class);
+        $path = $this->filesDirectory().'/photo-'.Str::uuid().'.'.pathinfo($draftPath, PATHINFO_EXTENSION);
+        $disk->copy($draftPath, $path);
+        $disk->delete($draftPath);
 
-        $this->forceFill(['room_model_path' => $path])->save();
+        $this->forceFill(['room_photo_path' => $path])->save();
     }
 
     /**
@@ -148,13 +153,13 @@ class DesignProject extends Model
     public function duplicate(string $name): self
     {
         return DB::transaction(function () use ($name) {
-            $copy = $this->replicate(['room_model_path', 'thumbnail_path']);
+            $copy = $this->replicate(['room_model_path', 'room_photo_path', 'thumbnail_path']);
             $copy->name = $name;
             $copy->save();
 
             $disk = app(PublicMedia::class);
 
-            foreach (['room_model_path', 'thumbnail_path'] as $column) {
+            foreach (['room_model_path', 'room_photo_path', 'thumbnail_path'] as $column) {
                 if ($this->{$column} !== null && $disk->exists($this->{$column})) {
                     $target = $copy->filesDirectory().'/'.basename($this->{$column});
                     $disk->copy($this->{$column}, $target);

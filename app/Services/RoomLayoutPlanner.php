@@ -39,7 +39,7 @@ class RoomLayoutPlanner
 
     private float $halfWidth;
 
-    /** @var list<array{x: float, z: float, half_x: float, half_z: float, rotation: int, length: float, width: float, category: string, keep_clear: ?array{x: float, z: float, half_x: float, half_z: float}}> */
+    /** @var list<array{x: float, z: float, half_x: float, half_z: float, rotation: int, length: float, width: float, category: string, keep_clear: ?array{x: float, z: float, half_x: float, half_z: float}, clear_below: ?float}> */
     private array $placed = [];
 
     /**
@@ -48,8 +48,8 @@ class RoomLayoutPlanner
      * overlapping is left out (null).
      *
      * @param  array{length: float, width: float}  $room
-     * @param  array<int, array{x: float, z: float, rotation: float, length: float, width: float, category: string}>  $existing  Pieces already in the room; they never move.
-     * @param  array<int, array{category: string, length: float, width: float, spot: ?string}>  $pieces
+     * @param  array<int, array{x: float, z: float, rotation: float, length: float, width: float, category: string, clear_below?: float}>  $existing  Pieces already in the room and parts of the room itself; they never move. With clear_below (the floor in front of a window), only pieces lower than that may stand there.
+     * @param  array<int, array{category: string, length: float, width: float, height?: float, spot: ?string}>  $pieces
      * @return array<int, array{x: float, z: float, rotation: int}|null> Keyed like $pieces.
      */
     public function place(array $room, array $existing, array $pieces): array
@@ -59,7 +59,7 @@ class RoomLayoutPlanner
         $this->placed = [];
 
         foreach ($existing as $piece) {
-            $this->remember($piece['x'], $piece['z'], (int) round($piece['rotation']), $piece['length'], $piece['width'], $piece['category'], withWalkway: false);
+            $this->remember($piece['x'], $piece['z'], (int) round($piece['rotation']), $piece['length'], $piece['width'], $piece['category'], withWalkway: false, clearBelow: $piece['clear_below'] ?? null);
         }
 
         $order = collect($pieces)
@@ -284,6 +284,14 @@ class RoomLayoutPlanner
         $walkway = ! $isCompanion ? $this->walkway($x, $z, $rotation, $piece['length'], $piece['width'], $piece['category']) : null;
 
         foreach ($this->placed as $other) {
+            if ($other['clear_below'] !== null) {
+                if (! $isRug && ($piece['height'] ?? INF) > $other['clear_below'] && $this->overlaps($box, $other)) {
+                    return false;
+                }
+
+                continue;
+            }
+
             $otherIsRug = $other['category'] === 'rug';
 
             if ($isRug === $otherIsRug && $this->overlaps($box, $other)) {
@@ -306,7 +314,7 @@ class RoomLayoutPlanner
         return true;
     }
 
-    private function remember(float $x, float $z, int $rotation, float $length, float $width, string $category, bool $withWalkway): void
+    private function remember(float $x, float $z, int $rotation, float $length, float $width, string $category, bool $withWalkway, ?float $clearBelow = null): void
     {
         [$halfX, $halfZ] = $this->halfExtents($length, $width, $rotation);
 
@@ -320,6 +328,7 @@ class RoomLayoutPlanner
             'width' => $width,
             'category' => $category,
             'keep_clear' => $withWalkway ? $this->walkway($x, $z, $rotation, $length, $width, $category) : null,
+            'clear_below' => $clearBelow,
         ];
     }
 

@@ -98,7 +98,7 @@ const conditionOptions = [
 ];
 
 /**
- * Ask the AI for two or three furniture layouts, compare them, and apply
+ * Ask the AI for three furniture plans, compare them, and apply
  * one to the editor. Applying only adds pieces to the unsaved layout, so
  * the customer can still move them, remove them, or not save.
  */

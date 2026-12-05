@@ -4,7 +4,7 @@ import { SiteLink } from '@/components/site/site-button';
 import EmptyState from '@/components/studio/empty-state';
 import PageHeader from '@/components/studio/page-header';
 import ProjectCard from '@/components/studio/project-card';
-import { index as generateRoom } from '@/routes/customer/modly/room';
+import { create as roomFromPhoto } from '@/routes/customer/projects/from-photo';
 import { create } from '@/routes/customer/projects';
 import type { DesignProject } from '@/types';
 
@@ -24,7 +24,7 @@ export default function ProjectIndex({
                     action={
                         <div className="flex flex-wrap gap-3">
                             <SiteLink
-                                href={generateRoom()}
+                                href={roomFromPhoto()}
                                 variant="outline"
                                 scale="lg"
                             >
@@ -32,7 +32,7 @@ export default function ProjectIndex({
                                     className="size-4"
                                     aria-hidden="true"
                                 />
-                                Generate Room from Photo
+                                Room from Photo
                             </SiteLink>
                             <SiteLink href={create()} scale="lg">
                                 <Plus className="size-4" aria-hidden="true" />

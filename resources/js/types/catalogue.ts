@@ -41,15 +41,35 @@ export type Footprint = {
     width: number;
 };
 
+/** A window or door, centred `offset` metres along its wall (x for back/front, z for left/right). */
+export type RoomOpening = {
+    type: 'window' | 'door';
+    wall: 'back' | 'front' | 'left' | 'right';
+    offset: number;
+    width: number;
+    height: number;
+    /** Height of the lower edge above the floor; 0 for doors. */
+    bottom: number;
+};
+
+export type RoomStyle = {
+    wall_colour: string;
+    floor: 'light_wood' | 'dark_wood' | 'tile' | 'concrete' | 'carpet';
+    openings: RoomOpening[];
+};
+
 export type DesignProject = {
     id: number;
     name: string;
-    room_source: 'dimensions' | 'upload';
+    room_source: 'dimensions' | 'upload' | 'photo';
     room_source_label: string;
     room_model_url: string | null;
     room_length_m: number | null;
     room_width_m: number | null;
     room_height_m: number | null;
+    /** How a room built from a photo looks; null for other rooms. */
+    room_style: RoomStyle | null;
+    room_photo_url: string | null;
     budget: number | null;
     thumbnail_url: string | null;
     status: 'empty' | 'needs_attention' | 'all_fits';
