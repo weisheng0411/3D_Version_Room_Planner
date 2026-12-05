@@ -135,7 +135,7 @@ export default function ModelSizeHelper({
                         aria-hidden="true"
                     />
                     Its longest side is exactly 1 m, which is how AI tools like
-                    Hi3D scale their models. The shape is right; enter one real
+                    Modly scale their models. The shape is right; enter one real
                     measurement below and the other two follow.
                 </p>
             )}

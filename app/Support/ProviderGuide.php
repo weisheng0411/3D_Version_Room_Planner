@@ -32,7 +32,7 @@ class ProviderGuide
             [
                 'key' => 'add',
                 'title' => 'Add your first product',
-                'text' => 'Fill in its name, price and condition, and upload its 3D model (.glb or .gltf).',
+                'text' => 'Fill in its name, price and condition, and add its 3D model: make it from a photo with Modly, or upload a .glb or .gltf file.',
                 'done' => $withModel->isNotEmpty(),
                 'href' => route('provider.products.create'),
                 'action' => 'Add a product',

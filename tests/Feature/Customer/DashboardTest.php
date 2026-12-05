@@ -58,4 +58,63 @@ class DashboardTest extends TestCase
                 ->where('projectCount', 7)
                 ->has('recentProjects', 6));
     }
+
+    public function test_stats_add_up_pieces_spend_and_rooms_that_need_attention(): void
+    {
+        $customer = User::factory()->create();
+        $overBudget = DesignProject::factory()->for($customer, 'customer')->withBudget(500)->create();
+        ProjectItem::factory()->for($overBudget, 'project')
+            ->for(Product::factory()->published()->create(['price' => 800]))->create();
+        $clashing = DesignProject::factory()->for($customer, 'customer')->create(['conflict_count' => 2]);
+        ProjectItem::factory()->for($clashing, 'project')
+            ->for(Product::factory()->published()->create(['price' => 200]))->create();
+        DesignProject::factory()->for($customer, 'customer')->create();
+
+        $this->actingAs($customer)
+            ->get(route('customer.dashboard'))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('stats.pieces', 2)
+                ->where('stats.planned', 1000)
+                ->where('stats.needsAttention', 2));
+    }
+
+    public function test_the_guide_starts_at_creating_a_room(): void
+    {
+        $this->actingAs(User::factory()->create())
+            ->get(route('customer.dashboard'))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->has('guide', 4)
+                ->where('guide.0.key', 'room')
+                ->where('guide.0.done', false)
+                ->where('guide.0.href', route('customer.projects.create'))
+                ->where('guide.1.done', false));
+    }
+
+    public function test_the_guide_ticks_off_a_furnished_room_that_fits_its_budget(): void
+    {
+        $project = DesignProject::factory()->withBudget(2000)->create();
+        ProjectItem::factory()->for($project, 'project')
+            ->for(Product::factory()->published()->create(['price' => 900]))->create();
+
+        $this->actingAs($project->customer)
+            ->get(route('customer.dashboard'))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('guide.0.done', true)
+                ->where('guide.1.done', true)
+                ->where('guide.1.href', route('customer.projects.show', $project))
+                ->where('guide.2.done', true)
+                ->where('guide.3.done', true));
+    }
+
+    public function test_new_arrivals_list_only_published_pieces(): void
+    {
+        $published = Product::factory()->published()->create();
+        Product::factory()->create();
+
+        $this->actingAs(User::factory()->create())
+            ->get(route('customer.dashboard'))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->has('newArrivals', 1)
+                ->where('newArrivals.0.id', $published->id));
+    }
 }

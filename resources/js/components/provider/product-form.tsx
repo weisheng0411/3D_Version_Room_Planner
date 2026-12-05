@@ -1,5 +1,5 @@
 import { useForm } from '@inertiajs/react';
-import { ArrowUpRight, Box, FileCheck2, Send, Sparkles, X } from 'lucide-react';
+import { Box, FileCheck2, Send, Sparkles, UploadCloud, X } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import FileDrop from '@/components/provider/file-drop';
@@ -15,6 +15,7 @@ import FormStepper, {
     stepStates,
 } from '@/components/provider/form-stepper';
 import type { FormStep } from '@/components/provider/form-stepper';
+import ModelFromPhoto from '@/components/provider/model-from-photo';
 import ModelSizeHelper from '@/components/provider/model-size-helper';
 import StepBadge from '@/components/provider/step-badge';
 import { SiteButton } from '@/components/site/site-button';
@@ -79,7 +80,6 @@ function chipLabel(part: MissingPart): string {
 type Props = {
     categories: Option[];
     conditions: Option[];
-    hi3dUrl: string;
     product?: Product;
 };
 
@@ -92,7 +92,6 @@ const positive = (value: string) => {
 export default function ProductForm({
     categories,
     conditions,
-    hi3dUrl,
     product,
 }: Props) {
     const form = useForm<ProductFormData>({
@@ -114,6 +113,10 @@ export default function ProductForm({
     const [isDrawingThumbnail, setIsDrawingThumbnail] = useState(false);
     /** Which save button was pressed, so only that one shows it is working. */
     const [intent, setIntent] = useState<'save' | 'publish'>('save');
+    /** Whether the model comes from a Modly photo or an uploaded file. */
+    const [modelSource, setModelSource] = useState<'photo' | 'file'>(
+        product?.model_url ? 'file' : 'photo',
+    );
     /** Fields marked red because publishing needs them. */
     const flagged = useRef(new Set<keyof ProductFormData>());
 
@@ -157,6 +160,18 @@ export default function ProductForm({
                 field.setSelectionRange(next.length, next.length);
             }
         });
+    }
+
+    /**
+     * A model Modly made from a photo: used like an uploaded file, and the
+     * photo becomes the product photo when there is none yet.
+     */
+    function useGeneratedModel(model: File, photo: File) {
+        chooseModel([model]);
+
+        if (!form.data.photo && !product?.photo_url) {
+            form.setData((data) => ({ ...data, photo }));
+        }
     }
 
     function chooseModel(files: File[]) {
@@ -264,7 +279,7 @@ export default function ProductForm({
         {
             key: 'model',
             label: '3D model',
-            hint: 'Upload the piece’s .glb or .gltf file on the right.',
+            hint: 'Make it from a photo with Modly, or upload a .glb or .gltf file, on the right.',
             target: 'model-heading',
             done: previewUrl !== null && !previewError,
         },
@@ -316,7 +331,7 @@ export default function ProductForm({
                       field: 'model' as const,
                       message: previewError
                           ? 'This model could not be opened. Choose another file to publish.'
-                          : 'Upload the 3D model (.glb or .gltf) to publish.',
+                          : 'Add the 3D model to publish: make it from a photo, or upload a .glb or .gltf file.',
                   },
               ]
             : []),
@@ -694,23 +709,6 @@ export default function ProductForm({
                             <StepBadge number={2} state={states[1]} />
                             3D model
                         </h2>
-                        <a
-                            href={hi3dUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 text-sm text-brand-strong underline decoration-brand/30 underline-offset-4 hover:decoration-brand"
-                            data-test="hi3d-link"
-                        >
-                            <Sparkles className="size-4" aria-hidden="true" />
-                            Don’t have a 3D Model? Generate One with Hi3D
-                            <ArrowUpRight
-                                className="size-3.5"
-                                aria-hidden="true"
-                            />
-                            <span className="sr-only">
-                                (opens the Hi3D website in a new tab)
-                            </span>
-                        </a>
                     </div>
 
                     {previewUrl ? (
@@ -729,8 +727,9 @@ export default function ProductForm({
                                     className="size-6 text-umber/70"
                                     aria-hidden="true"
                                 />
-                                Upload a model to turn it around and zoom in
-                                before you publish.
+                                Make the model from a photo or upload a 3D file,
+                                then turn it around and zoom in before you
+                                publish.
                             </span>
                         </div>
                     )}
@@ -742,60 +741,117 @@ export default function ProductForm({
                         </p>
                     )}
 
-                    {product?.model_url && !form.data.model && (
-                        <p className="flex items-center gap-2 rounded-[6px] bg-paper px-4 py-3 text-sm ring-1 ring-hairline">
-                            <Box
-                                className="size-4 text-umber"
-                                aria-hidden="true"
-                            />
-                            Current model ·{' '}
-                            {product.model_format?.toUpperCase()}
-                            <span className="ml-auto text-xs text-umber">
-                                Upload below to replace it
-                            </span>
+                    <div className="grid gap-2">
+                        <div
+                            role="group"
+                            aria-label="How to add the 3D model"
+                            className="grid grid-cols-2 rounded-[6px] bg-paper p-1 ring-1 ring-hairline"
+                        >
+                            {(
+                                [
+                                    ['photo', Sparkles, 'From a photo'],
+                                    ['file', UploadCloud, 'Upload a 3D file'],
+                                ] as const
+                            ).map(([value, Icon, label]) => (
+                                <button
+                                    key={value}
+                                    type="button"
+                                    onClick={() => setModelSource(value)}
+                                    aria-pressed={modelSource === value}
+                                    className={cn(
+                                        'flex min-w-0 items-center justify-center gap-2 rounded-[4px] px-3 py-2.5 text-sm font-medium whitespace-nowrap transition-colors',
+                                        modelSource === value
+                                            ? 'bg-espresso text-paper'
+                                            : 'text-umber hover:text-espresso',
+                                    )}
+                                    data-test={`model-source-${value}`}
+                                >
+                                    <Icon
+                                        className="size-4 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    {label}
+                                </button>
+                            ))}
+                        </div>
+                        <p className="text-xs text-umber">
+                            {modelSource === 'photo'
+                                ? 'No 3D model? Modly turns one photo of the piece into one.'
+                                : 'Already have one? Upload it as .glb, or .gltf with embedded data.'}
                         </p>
-                    )}
+                    </div>
 
-                    <FileDrop
-                        label={
-                            form.data.model
-                                ? 'Choose a different model'
-                                : product?.model_url
-                                  ? 'Replace the model: drop a .glb or .gltf file, or browse'
-                                  : 'Drop a .glb or .gltf file, or browse'
-                        }
-                        hint="glTF 2.0 · .glb, or .gltf with embedded data"
-                        accept=".glb,.gltf,model/gltf-binary,model/gltf+json"
-                        disabled={form.processing}
-                        error={form.errors.model}
-                        onFiles={chooseModel}
+                    <div className={cn(modelSource !== 'photo' && 'hidden')}>
+                        <ModelFromPhoto
+                            disabled={form.processing}
+                            onModel={useGeneratedModel}
+                        />
+                    </div>
+
+                    <div
+                        className={cn(
+                            'grid gap-5',
+                            modelSource !== 'file' && 'hidden',
+                        )}
                     >
-                        {form.data.model && (
-                            <p className="flex items-center gap-2 rounded-[6px] bg-brand/[0.08] px-4 py-3 text-sm text-brand-strong">
-                                <FileCheck2
-                                    className="size-4 shrink-0"
+                        {product?.model_url && !form.data.model && (
+                            <p className="flex items-center gap-2 rounded-[6px] bg-paper px-4 py-3 text-sm ring-1 ring-hairline">
+                                <Box
+                                    className="size-4 text-umber"
                                     aria-hidden="true"
                                 />
-                                <span className="truncate">
-                                    {form.data.model.name}
+                                Current model ·{' '}
+                                {product.model_format?.toUpperCase()}
+                                <span className="ml-auto text-xs text-umber">
+                                    Upload below to replace it
                                 </span>
-                                <span className="ml-auto shrink-0 tabular-nums">
-                                    {megabytes(form.data.model.size)}
-                                </span>
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        form.setData('model', null);
-                                        setPreviewError(null);
-                                    }}
-                                    aria-label="Remove chosen model"
-                                    className="grid size-7 place-items-center rounded-[4px] hover:bg-brand/10"
-                                >
-                                    <X className="size-4" aria-hidden="true" />
-                                </button>
                             </p>
                         )}
-                    </FileDrop>
+
+                        <FileDrop
+                            label={
+                                form.data.model
+                                    ? 'Choose a different model'
+                                    : product?.model_url
+                                      ? 'Replace the model: drop a .glb or .gltf file, or browse'
+                                      : 'Drop a .glb or .gltf file, or browse'
+                            }
+                            hint="glTF 2.0 · .glb, or .gltf with embedded data"
+                            accept=".glb,.gltf,model/gltf-binary,model/gltf+json"
+                            disabled={form.processing}
+                            error={form.errors.model}
+                            onFiles={chooseModel}
+                        >
+                            {form.data.model && (
+                                <p className="flex items-center gap-2 rounded-[6px] bg-brand/[0.08] px-4 py-3 text-sm text-brand-strong">
+                                    <FileCheck2
+                                        className="size-4 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    <span className="truncate">
+                                        {form.data.model.name}
+                                    </span>
+                                    <span className="ml-auto shrink-0 tabular-nums">
+                                        {megabytes(form.data.model.size)}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            form.setData('model', null);
+                                            setPreviewError(null);
+                                        }}
+                                        aria-label="Remove chosen model"
+                                        className="grid size-7 place-items-center rounded-[4px] hover:bg-brand/10"
+                                    >
+                                        <X
+                                            className="size-4"
+                                            aria-hidden="true"
+                                        />
+                                    </button>
+                                </p>
+                            )}
+                        </FileDrop>
+                    </div>
                 </section>
             </div>
 

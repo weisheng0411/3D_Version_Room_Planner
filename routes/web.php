@@ -11,6 +11,7 @@ use App\Http\Controllers\Customer\RoomPlannerController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\MarketplaceController;
 use App\Http\Controllers\Provider\DashboardController as ProviderDashboardController;
+use App\Http\Controllers\Provider\ModelGenerationController;
 use App\Http\Controllers\Provider\ProductController;
 use App\Http\Controllers\Provider\ProductPublicationController;
 use App\Http\Controllers\PublicMediaController;
@@ -48,6 +49,13 @@ Route::middleware(['auth'])->group(function () {
             ->name('products.publication.store');
         Route::delete('products/{product}/publication', [ProductPublicationController::class, 'destroy'])
             ->name('products.publication.destroy');
+
+        // Modly: a product photo becomes its 3D model
+        Route::post('model-generations', [ModelGenerationController::class, 'store'])
+            ->middleware('throttle:10,1')
+            ->name('model-generations.store');
+        Route::get('model-generations/{job}', [ModelGenerationController::class, 'show'])->name('model-generations.show');
+        Route::get('model-generations/{job}/model', [ModelGenerationController::class, 'model'])->name('model-generations.model');
     });
 });
 

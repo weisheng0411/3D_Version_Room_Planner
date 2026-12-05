@@ -53,13 +53,14 @@ class ProductManagementTest extends TestCase
                 ->where('products.0.id', $own->id));
     }
 
-    public function test_the_product_form_links_to_hi3d(): void
+    public function test_the_product_form_offers_categories_and_conditions(): void
     {
         $this->actingAs(User::factory()->provider()->create())
             ->get(route('provider.products.create'))
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->component('provider/products/create')
-                ->where('hi3dUrl', 'https://www.hi3d.ai')
+                ->has('categories', 9)
+                ->missing('hi3dUrl')
                 ->where('conditions', [
                     ['value' => 'new', 'label' => 'New'],
                     ['value' => 'second_hand', 'label' => 'Second-hand'],

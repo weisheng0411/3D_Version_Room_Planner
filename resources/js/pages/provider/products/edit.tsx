@@ -12,7 +12,6 @@ import type { Option, Product } from '@/types';
 type Props = {
     categories: Option[];
     conditions: Option[];
-    hi3dUrl: string;
     product: Product;
     publishBlockers: string[];
 };
@@ -20,7 +19,6 @@ type Props = {
 export default function EditProduct({
     categories,
     conditions,
-    hi3dUrl,
     product,
     publishBlockers,
 }: Props) {
@@ -54,7 +52,6 @@ export default function EditProduct({
                     key={product.updated_at}
                     categories={categories}
                     conditions={conditions}
-                    hi3dUrl={hi3dUrl}
                     product={product}
                 />
 

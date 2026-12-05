@@ -51,12 +51,4 @@ return [
         'timeout' => (int) env('GEMINI_TIMEOUT', 60),
     ],
 
-    /*
-     * External image-to-3D service for providers without a model. Only
-     * linked to; RoomFit does not call it.
-     */
-    'hi3d' => [
-        'url' => env('HI3D_URL', 'https://www.hi3d.ai'),
-    ],
-
 ];
