@@ -274,9 +274,9 @@ export default function CreateProject() {
                                 <div className="grid grid-cols-3 gap-3">
                                     {(
                                         [
-                                            ['room_length_m', 'Length'],
-                                            ['room_width_m', 'Width'],
-                                            ['room_height_m', 'Height'],
+                                            ['room_length_m', 'Length (m)'],
+                                            ['room_width_m', 'Width (m)'],
+                                            ['room_height_m', 'Height (m)'],
                                         ] as const
                                     ).map(([field, label]) => (
                                         <TextField
