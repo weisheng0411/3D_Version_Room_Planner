@@ -2,11 +2,11 @@
 
 use App\Http\Controllers\Customer\DashboardController as CustomerDashboardController;
 use App\Http\Controllers\Customer\DesignProjectController;
-use App\Http\Controllers\Customer\ModlyRoomController;
 use App\Http\Controllers\Customer\ProjectDuplicateController;
 use App\Http\Controllers\Customer\ProjectItemController;
 use App\Http\Controllers\Customer\ProjectLayoutController;
 use App\Http\Controllers\Customer\RoomDesignSuggestionController;
+use App\Http\Controllers\Customer\RoomFromPhotoController;
 use App\Http\Controllers\Customer\RoomPlannerController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\MarketplaceController;
@@ -28,6 +28,11 @@ Route::middleware(['auth'])->group(function () {
     Route::middleware('role:customer')->prefix('customer')->name('customer.')->group(function () {
         Route::get('dashboard', CustomerDashboardController::class)->name('dashboard');
         Route::get('planner', RoomPlannerController::class)->name('planner');
+        Route::get('projects/from-photo', [RoomFromPhotoController::class, 'create'])->name('projects.from-photo.create');
+        Route::post('projects/from-photo/analysis', [RoomFromPhotoController::class, 'analyse'])
+            ->middleware('throttle:5,1')
+            ->name('projects.from-photo.analyse');
+        Route::post('projects/from-photo', [RoomFromPhotoController::class, 'store'])->name('projects.from-photo.store');
         Route::resource('projects', DesignProjectController::class)->except('edit');
         Route::post('projects/{project}/duplicate', ProjectDuplicateController::class)->name('projects.duplicate');
         Route::put('projects/{project}/layout', [ProjectLayoutController::class, 'update'])->name('projects.layout.update');
@@ -35,10 +40,6 @@ Route::middleware(['auth'])->group(function () {
         Route::post('projects/{project}/design-suggestions', RoomDesignSuggestionController::class)
             ->middleware('throttle:5,1')
             ->name('projects.design-suggestions');
-
-        // Modly room generation from photo
-        Route::get('generate-room', [ModlyRoomController::class, 'index'])->name('modly.room.index');
-        Route::post('generate-room', [ModlyRoomController::class, 'generate'])->name('modly.room.generate');
     });
 
     Route::middleware('role:provider')->prefix('provider')->name('provider.')->group(function () {

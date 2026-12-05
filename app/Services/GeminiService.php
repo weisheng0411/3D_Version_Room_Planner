@@ -14,14 +14,15 @@ use Illuminate\Support\Facades\Http;
 class GeminiService
 {
     /**
-     * Ask Gemini for JSON that follows the given schema.
+     * Ask Gemini for JSON that follows the given schema, optionally about images.
      *
      * @param  array<string, mixed>  $schema
+     * @param  list<array{mime_type: string, data: string}>  $images  Raw image bytes and their MIME type.
      * @return array<string, mixed>
      *
      * @throws AiServiceException
      */
-    public function generateJson(string $systemInstruction, string $prompt, array $schema): array
+    public function generateJson(string $systemInstruction, string $prompt, array $schema, array $images = []): array
     {
         $apiKey = config('services.gemini.api_key');
 
@@ -36,7 +37,13 @@ class GeminiService
                 ->acceptJson()
                 ->post('/models/'.config('services.gemini.model').':generateContent', [
                     'systemInstruction' => ['parts' => [['text' => $systemInstruction]]],
-                    'contents' => [['role' => 'user', 'parts' => [['text' => $prompt]]]],
+                    'contents' => [['role' => 'user', 'parts' => [
+                        ...array_map(fn (array $image) => ['inline_data' => [
+                            'mime_type' => $image['mime_type'],
+                            'data' => base64_encode($image['data']),
+                        ]], $images),
+                        ['text' => $prompt],
+                    ]]],
                     'generationConfig' => [
                         'responseMimeType' => 'application/json',
                         'responseJsonSchema' => $schema,

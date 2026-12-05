@@ -35,10 +35,6 @@ return [
         ],
     ],
 
-    'modly' => [
-        'url' => env('MODLY_BASE_URL', 'http://127.0.0.1:8765'),
-    ],
-
     /*
      * Google Gemini, used by the AI design assistant to suggest layouts.
      * The model is configurable because Google renames models often; the
