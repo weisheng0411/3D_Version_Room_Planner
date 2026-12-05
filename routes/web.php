@@ -2,11 +2,11 @@
 
 use App\Http\Controllers\Customer\DashboardController as CustomerDashboardController;
 use App\Http\Controllers\Customer\DesignProjectController;
-use App\Http\Controllers\Customer\ModlyController;
 use App\Http\Controllers\Customer\ModlyRoomController;
 use App\Http\Controllers\Customer\ProjectDuplicateController;
 use App\Http\Controllers\Customer\ProjectItemController;
 use App\Http\Controllers\Customer\ProjectLayoutController;
+use App\Http\Controllers\Customer\RoomDesignSuggestionController;
 use App\Http\Controllers\Customer\RoomPlannerController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\MarketplaceController;
@@ -32,10 +32,9 @@ Route::middleware(['auth'])->group(function () {
         Route::post('projects/{project}/duplicate', ProjectDuplicateController::class)->name('projects.duplicate');
         Route::put('projects/{project}/layout', [ProjectLayoutController::class, 'update'])->name('projects.layout.update');
         Route::post('projects/{project}/items', [ProjectItemController::class, 'store'])->name('projects.items.store');
-
-        // Modly AI 2D-to-3D generation
-        Route::get('generate', [ModlyController::class, 'index'])->name('modly.index');
-        Route::post('generate', [ModlyController::class, 'generate'])->name('modly.generate');
+        Route::post('projects/{project}/design-suggestions', RoomDesignSuggestionController::class)
+            ->middleware('throttle:5,1')
+            ->name('projects.design-suggestions');
 
         // Modly room generation from photo
         Route::get('generate-room', [ModlyRoomController::class, 'index'])->name('modly.room.index');

@@ -2,17 +2,24 @@
 
 namespace App\Services;
 
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
 class ModlyService
 {
     protected string $baseUrl;
+
     protected string $defaultModel;
+
     protected string $remesh;
+
     protected int $textureResolution;
+
     protected bool $enableTexture;
+
     protected int $timeout;
 
     public function __construct()
@@ -26,93 +33,108 @@ class ModlyService
     }
 
     /**
-     * Submit a 2D image for 3D model generation.
-     * Returns the job_id for polling.
+     * Submit a 2D image for 3D model generation. Modly answers at once with
+     * a job id and builds the model in the background; poll jobStatus().
+     * Never retried, so one click never starts two generations.
      */
     public function generateFromImage(
-        \Illuminate\Http\UploadedFile $image,
+        UploadedFile $image,
         ?string $modelId = null,
         ?string $collection = null
     ): string {
-        $response = $this->client()->attach(
-            'image',
-            file_get_contents($image->getRealPath()),
-            $image->getClientOriginalName(),
-            ['Content-Type' => $image->getMimeType()]
-        )->asMultipart()->post('/generate/from-image', [
-            'model_id' => $modelId ?? $this->defaultModel,
-            'remesh' => $this->remesh,
-            'enable_texture' => $this->enableTexture ? 'true' : 'false',
-            'texture_resolution' => (string) $this->textureResolution,
-            'collection' => $collection ?? 'RoomFit User Models',
-            'params' => '{}',
-        ]);
+        $response = Http::baseUrl($this->baseUrl)
+            ->timeout(60)
+            ->acceptJson()
+            ->attach(
+                'image',
+                file_get_contents($image->getRealPath()),
+                $image->getClientOriginalName(),
+                ['Content-Type' => $image->getMimeType()]
+            )->asMultipart()->post('/generate/from-image', [
+                'model_id' => $modelId ?? $this->defaultModel,
+                'remesh' => $this->remesh,
+                'enable_texture' => $this->enableTexture ? 'true' : 'false',
+                'texture_resolution' => (string) $this->textureResolution,
+                'collection' => $collection ?? 'RoomFit User Models',
+                'params' => '{}',
+            ]);
 
-        if (! $response->successful()) {
-            throw new \RuntimeException('Modly generation request failed: ' . $response->body());
+        if (! $response->successful() || ! is_string($response->json('job_id'))) {
+            throw new \RuntimeException('Modly generation request failed: '.$response->body());
         }
 
         return $response->json('job_id');
     }
 
     /**
-     * Poll a generation job until completion.
-     * Returns the output URL when done.
+     * Where a generation job is now. Status is one of pending, running, done,
+     * error or cancelled; output_url is set once it is done.
+     *
+     * @return array{status: string, progress: int, step: ?string, output_url: ?string, error: ?string}
      */
-    public function waitForJob(string $jobId, int $pollInterval = 3): array
+    public function jobStatus(string $jobId): array
     {
-        $start = time();
+        $response = Http::baseUrl($this->baseUrl)->timeout(10)->acceptJson()->get('/generate/status/'.rawurlencode($jobId));
 
-        while (time() - $start < $this->timeout) {
-            $response = $this->client()->get("/generate/status/{$jobId}");
-
-            if (! $response->successful()) {
-                throw new \RuntimeException('Modly status check failed: ' . $response->body());
-            }
-
-            $data = $response->json();
-
-            if (($data['status'] ?? '') === 'done') {
-                return $data;
-            }
-
-            if (($data['status'] ?? '') === 'error') {
-                throw new \RuntimeException('Modly generation failed: ' . ($data['error'] ?? 'Unknown error'));
-            }
-
-            sleep($pollInterval);
+        if ($response->notFound()) {
+            return ['status' => 'error', 'progress' => 0, 'step' => null, 'output_url' => null, 'error' => 'Modly no longer knows this job (it may have restarted).'];
         }
-
-        throw new \RuntimeException('Modly generation timed out after ' . $this->timeout . ' seconds');
-    }
-
-    /**
-     * Generate a 3D model from an image in one call (blocking).
-     * Returns the output URL.
-     */
-    public function generateAndWait(
-        \Illuminate\Http\UploadedFile $image,
-        ?string $modelId = null,
-        ?string $collection = null
-    ): string {
-        $jobId = $this->generateFromImage($image, $modelId, $collection);
-        $result = $this->waitForJob($jobId);
-
-        return $result['output_url'] ?? throw new \RuntimeException('No output URL in Modly response');
-    }
-
-    /**
-     * List available models.
-     */
-    public function listModels(): array
-    {
-        $response = $this->client()->get('/models');
 
         if (! $response->successful()) {
-            return [];
+            throw new \RuntimeException('Modly status check failed: '.$response->status());
         }
 
-        return $response->json() ?? [];
+        return [
+            'status' => (string) $response->json('status', 'pending'),
+            'progress' => (int) $response->json('progress', 0),
+            'step' => is_string($response->json('step')) ? $response->json('step') : null,
+            'output_url' => is_string($response->json('output_url')) ? $response->json('output_url') : null,
+            'error' => is_string($response->json('error')) ? $response->json('error') : null,
+        ];
+    }
+
+    /**
+     * Download a generated model's bytes from a Modly output URL or path.
+     */
+    public function downloadOutput(string $outputUrl): string
+    {
+        $response = $this->client()->get($this->resolveOutputUrl($outputUrl));
+
+        if (! $response->successful()) {
+            throw new \RuntimeException('Modly output download failed: '.$response->status());
+        }
+
+        return $response->body();
+    }
+
+    /**
+     * List available models, or null when the Modly server cannot be reached.
+     *
+     * Uses a short timeout and no retries so pages that show the list stay fast
+     * when Modly is not running.
+     *
+     * @return array<int, array{id: string, name: string}>|null
+     */
+    public function listModels(): ?array
+    {
+        try {
+            $response = Http::baseUrl($this->baseUrl)->timeout(3)->acceptJson()->get('/model/all');
+        } catch (ConnectionException) {
+            return null;
+        }
+
+        if (! $response->successful()) {
+            return null;
+        }
+
+        return collect($response->json() ?? [])
+            ->filter(fn ($model) => is_array($model) && isset($model['id']))
+            ->map(fn (array $model) => [
+                'id' => (string) $model['id'],
+                'name' => (string) ($model['name'] ?? $model['id']),
+            ])
+            ->values()
+            ->all();
     }
 
     /**
@@ -135,6 +157,6 @@ class ModlyService
             return $outputPath;
         }
 
-        return $this->baseUrl . $outputPath;
+        return $this->baseUrl.$outputPath;
     }
 }

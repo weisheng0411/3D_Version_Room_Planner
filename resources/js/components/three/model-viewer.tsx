@@ -6,7 +6,7 @@ import {
     Box3,
     Color,
     Mesh,
-    PCFSoftShadowMap,
+    PCFShadowMap,
     PerspectiveCamera,
     PlaneGeometry,
     ShadowMaterial,
@@ -68,7 +68,7 @@ export default function ModelViewer({
         renderer.outputColorSpace = SRGBColorSpace;
         renderer.toneMapping = ACESFilmicToneMapping;
         renderer.shadowMap.enabled = true;
-        renderer.shadowMap.type = PCFSoftShadowMap;
+        renderer.shadowMap.type = PCFShadowMap;
         element.appendChild(renderer.domElement);
         renderer.domElement.className = 'block size-full touch-none';
 

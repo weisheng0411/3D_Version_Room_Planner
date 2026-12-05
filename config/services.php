@@ -40,6 +40,18 @@ return [
     ],
 
     /*
+     * Google Gemini, used by the AI design assistant to suggest layouts.
+     * The model is configurable because Google renames models often; the
+     * free tier only covers some of them.
+     */
+    'gemini' => [
+        'api_key' => env('GEMINI_API_KEY'),
+        'model' => env('GEMINI_MODEL', 'gemini-flash-lite-latest'),
+        'base_url' => env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta'),
+        'timeout' => (int) env('GEMINI_TIMEOUT', 60),
+    ],
+
+    /*
      * External image-to-3D service for providers without a model. Only
      * linked to; RoomFit does not call it.
      */

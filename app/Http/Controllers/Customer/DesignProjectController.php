@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers\Customer;
 
+use App\Enums\DesignColour;
+use App\Enums\DesignNeed;
+use App\Enums\DesignStyle;
 use App\Enums\RoomSource;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Customer\StoreDesignProjectRequest;
@@ -87,6 +90,11 @@ class DesignProjectController extends Controller
                 ->whereKeyNot($project->id)
                 ->latest('updated_at')
                 ->get(['id', 'name']),
+            'designChoices' => [
+                'styles' => $this->choices(DesignStyle::cases()),
+                'colours' => $this->choices(DesignColour::cases()),
+                'needs' => $this->choices(DesignNeed::cases()),
+            ],
         ]);
     }
 
@@ -114,5 +122,16 @@ class DesignProjectController extends Controller
         return url()->previous() === route('customer.projects.show', $project)
             ? to_route('customer.projects.index')
             : back(fallback: route('customer.projects.index'));
+    }
+
+    /**
+     * Enum cases as the value and label pairs the AI design form shows.
+     *
+     * @param  array<int, DesignStyle|DesignColour|DesignNeed>  $cases
+     * @return array<int, array{value: string, label: string}>
+     */
+    private function choices(array $cases): array
+    {
+        return array_map(fn ($case) => ['value' => $case->value, 'label' => $case->label()], $cases);
     }
 }

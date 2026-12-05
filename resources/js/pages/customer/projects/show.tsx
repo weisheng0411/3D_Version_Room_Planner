@@ -11,6 +11,7 @@ import {
     RotateCcw,
     Save,
     Search,
+    Sparkles,
     Trash2,
     X,
 } from 'lucide-react';
@@ -36,7 +37,13 @@ import type {
     Piece,
     PieceModel,
     PieceState,
+    RoomInfo,
 } from '@/lib/three/editor-scene';
+import AiDesignDialog from '@/components/studio/ai-design-dialog';
+import type {
+    DesignChoices,
+    SuggestedItem,
+} from '@/components/studio/ai-design-dialog';
 import { EditorScene as EditorSceneClass } from '@/lib/three/editor-scene';
 import type { DesignProject, Product, ProjectItem } from '@/types';
 
@@ -46,6 +53,7 @@ type Props = {
     placedProducts: Product[];
     catalog: Product[];
     otherProjects: { id: number; name: string }[];
+    designChoices: DesignChoices;
 };
 
 /** Sum of prices of the currently placed pieces. */
@@ -66,6 +74,7 @@ export default function ShowProject({
     placedProducts,
     catalog,
     otherProjects,
+    designChoices,
 }: Props) {
     const { auth } = usePage().props;
     const hostRef = useRef<HTMLDivElement>(null);
@@ -111,6 +120,8 @@ export default function ShowProject({
     >('');
     const [previewing, setPreviewing] = useState<Product | null>(null);
     const nextPieceId = useRef(0);
+    const [roomSize, setRoomSize] = useState<RoomInfo['size'] | null>(null);
+    const [designingWithAi, setDesigningWithAi] = useState(false);
     const [ceilingHidden, setCeilingHidden] = useState(false);
     const [view, setView] = useState<'perspective' | 'top'>('perspective');
     const [dirty, setDirty] = useState(false);
@@ -162,6 +173,8 @@ export default function ShowProject({
                 }
             },
             onRoom: (room) => {
+                setRoomSize(room?.size ?? null);
+
                 if (room?.convertedFromCentimetres) {
                     console.log(
                         'Room model was in centimetres and was converted to metres.',
@@ -330,6 +343,34 @@ export default function ShowProject({
         setSelected(key);
         setDirty(true);
         setPreviewing(null);
+    }
+
+    /**
+     * Add the pieces of an AI design to the unsaved layout. Pieces already in
+     * the room stay; nothing is stored until the customer saves.
+     */
+    function applyDesign(items: SuggestedItem[]) {
+        const added = items
+            .filter((item) => models.has(item.product_id))
+            .map((item) => ({
+                key: `new-${nextPieceId.current++}`,
+                productId: item.product_id,
+                x: item.x,
+                y: item.y,
+                z: item.z,
+                rotation: item.rotation,
+                scaleX: 1,
+                scaleY: 1,
+                scaleZ: 1,
+            }));
+
+        if (added.length === 0) {
+            return;
+        }
+
+        setPieces((current) => [...current, ...added]);
+        setSelected(null);
+        setDirty(true);
     }
 
     function save() {
@@ -797,6 +838,19 @@ export default function ShowProject({
                                         </div>
                                     )}
                                 </dl>
+                                <SiteButton
+                                    type="button"
+                                    variant="dark"
+                                    className="w-full"
+                                    onClick={() => setDesigningWithAi(true)}
+                                    disabled={!roomSize}
+                                >
+                                    <Sparkles
+                                        className="size-4"
+                                        aria-hidden="true"
+                                    />
+                                    Design with AI
+                                </SiteButton>
                                 {pieces.length > 0 && (
                                     <div className="grid gap-2 border-t border-hairline pt-4">
                                         <h3 className="font-mono text-[11px] tracking-[0.16em] text-umber uppercase">
@@ -964,6 +1018,16 @@ export default function ShowProject({
                 </main>
             </div>
 
+            <AiDesignDialog
+                open={designingWithAi}
+                onClose={() => setDesigningWithAi(false)}
+                projectId={project.id}
+                roomSize={roomSize}
+                pieces={pieces}
+                choices={designChoices}
+                products={catalog.filter((product) => product.model_url)}
+                onApply={applyDesign}
+            />
             <ProductDetailDialog
                 product={previewing}
                 onClose={() => setPreviewing(null)}

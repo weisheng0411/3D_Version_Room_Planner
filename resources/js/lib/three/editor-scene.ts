@@ -13,7 +13,7 @@ import {
     Mesh,
     MeshBasicMaterial,
     MeshStandardMaterial,
-    PCFSoftShadowMap,
+    PCFShadowMap,
     PerspectiveCamera,
     Plane,
     PlaneGeometry,
@@ -159,7 +159,7 @@ export class EditorScene {
         this.renderer.outputColorSpace = SRGBColorSpace;
         this.renderer.toneMapping = ACESFilmicToneMapping;
         this.renderer.shadowMap.enabled = true;
-        this.renderer.shadowMap.type = PCFSoftShadowMap;
+        this.renderer.shadowMap.type = PCFShadowMap;
         this.renderer.domElement.className = 'block size-full touch-none';
         this.renderer.domElement.tabIndex = -1;
         host.appendChild(this.renderer.domElement);
