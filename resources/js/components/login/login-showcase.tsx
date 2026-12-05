@@ -1,9 +1,22 @@
 import PhotoFrame, { photos } from '@/components/site/photo-frame';
+import type { Photo } from '@/components/site/photo-frame';
 import { display } from '@/components/site/site-text';
 import { cn } from '@/lib/utils';
 
-/** The photograph half of the login page, slowly pushing in. */
-export default function LoginShowcase({ className }: { className?: string }) {
+type Props = {
+    className?: string;
+    photo?: Photo;
+    title?: string;
+    text?: string;
+};
+
+/** The photograph half of the sign-in and sign-up pages, slowly pushing in. */
+export default function LoginShowcase({
+    className,
+    photo = photos.login,
+    title = 'See it in your room before you buy.',
+    text = 'Scan your room, place real pieces, keep to your budget.',
+}: Props) {
     return (
         <section
             aria-label="RoomFit"
@@ -13,7 +26,7 @@ export default function LoginShowcase({ className }: { className?: string }) {
             )}
         >
             <PhotoFrame
-                photo={photos.login}
+                photo={photo}
                 priority
                 className="absolute inset-0 -z-10"
                 mediaClassName="origin-[60%_40%] animate-push-in motion-reduce:animate-none"
@@ -28,10 +41,10 @@ export default function LoginShowcase({ className }: { className?: string }) {
                         'max-w-[12ch] animate-enter text-[clamp(2.25rem,5.4vw,6rem)] leading-[0.95] motion-reduce:animate-none',
                     )}
                 >
-                    See it in your room before you buy.
+                    {title}
                 </h1>
                 <p className="hidden max-w-sm animate-enter text-base leading-relaxed text-paper/75 [animation-delay:200ms] motion-reduce:animate-none sm:block">
-                    Scan your room, place real pieces, keep to your budget.
+                    {text}
                 </p>
             </div>
         </section>

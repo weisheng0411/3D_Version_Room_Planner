@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Enums\UserRole;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Fortify\Features;
 use Tests\TestCase;
@@ -31,9 +33,37 @@ class RegistrationTest extends TestCase
             'email' => 'test@example.com',
             'password' => 'password',
             'password_confirmation' => 'password',
+            'role' => 'customer',
         ]);
 
         $this->assertAuthenticated();
         $response->assertRedirect(route('dashboard', absolute: false));
+        $this->assertSame(UserRole::Customer, User::sole()->role);
+    }
+
+    public function test_new_users_can_register_as_a_provider()
+    {
+        $this->post(route('register.store'), [
+            'name' => 'Test Seller',
+            'email' => 'seller@example.com',
+            'password' => 'password',
+            'password_confirmation' => 'password',
+            'role' => 'provider',
+        ]);
+
+        $this->assertSame(UserRole::Provider, User::sole()->role);
+    }
+
+    public function test_registration_requires_a_known_role()
+    {
+        $this->post(route('register.store'), [
+            'name' => 'Test User',
+            'email' => 'test@example.com',
+            'password' => 'password',
+            'password_confirmation' => 'password',
+            'role' => 'admin',
+        ])->assertSessionHasErrors('role');
+
+        $this->assertGuest();
     }
 }

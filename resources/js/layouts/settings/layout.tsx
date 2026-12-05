@@ -1,76 +1,56 @@
 import { Link } from '@inertiajs/react';
 import type { PropsWithChildren } from 'react';
-import Heading from '@/components/heading';
-import { Button } from '@/components/ui/button';
-import { Separator } from '@/components/ui/separator';
+import PageHeader from '@/components/studio/page-header';
 import { useCurrentUrl } from '@/hooks/use-current-url';
-import { cn, toUrl } from '@/lib/utils';
-import { edit as editAppearance } from '@/routes/appearance';
+import { cn } from '@/lib/utils';
 import { edit } from '@/routes/profile';
 import { edit as editSecurity } from '@/routes/security';
-import type { NavItem } from '@/types';
 
-const sidebarNavItems: NavItem[] = [
-    {
-        title: 'Profile',
-        href: edit(),
-        icon: null,
-    },
-    {
-        title: 'Security',
-        href: editSecurity(),
-        icon: null,
-    },
-    {
-        title: 'Appearance',
-        href: editAppearance(),
-        icon: null,
-    },
+const tabs = [
+    { title: 'Profile', href: edit() },
+    { title: 'Security', href: editSecurity() },
 ];
 
+/** Account pages: a serif header, two tabs, then the forms. */
 export default function SettingsLayout({ children }: PropsWithChildren) {
     const { isCurrentOrParentUrl } = useCurrentUrl();
 
     return (
-        <div className="px-4 py-6">
-            <Heading
-                title="Settings"
-                description="Manage your profile and account settings"
+        <div className="grid gap-10">
+            <PageHeader
+                eyebrow="Account"
+                title="Profile"
+                description="Your name, email, password and sign-in methods."
             />
 
-            <div className="flex flex-col lg:flex-row lg:space-x-12">
-                <aside className="w-full max-w-xl lg:w-48">
-                    <nav
-                        className="flex flex-col space-y-1 space-x-0"
-                        aria-label="Settings"
-                    >
-                        {sidebarNavItems.map((item, index) => (
-                            <Button
-                                key={`${toUrl(item.href)}-${index}`}
-                                size="sm"
-                                variant="ghost"
-                                asChild
-                                className={cn('w-full justify-start', {
-                                    'bg-muted': isCurrentOrParentUrl(item.href),
-                                })}
+            <div className="grid gap-10 lg:grid-cols-12">
+                <nav
+                    aria-label="Settings"
+                    className="flex gap-1 border-b border-hairline lg:col-span-3 lg:flex-col lg:border-b-0"
+                >
+                    {tabs.map((tab) => {
+                        const isActive = isCurrentOrParentUrl(tab.href);
+
+                        return (
+                            <Link
+                                key={tab.title}
+                                href={tab.href}
+                                aria-current={isActive ? 'page' : undefined}
+                                className={cn(
+                                    '-mb-px border-b-2 px-3 py-3 text-sm transition-colors lg:mb-0 lg:rounded-[6px] lg:border-b-0',
+                                    isActive
+                                        ? 'border-espresso font-medium text-espresso lg:bg-paper lg:ring-1 lg:ring-hairline'
+                                        : 'border-transparent text-umber hover:text-espresso',
+                                )}
                             >
-                                <Link href={item.href}>
-                                    {item.icon && (
-                                        <item.icon className="h-4 w-4" />
-                                    )}
-                                    {item.title}
-                                </Link>
-                            </Button>
-                        ))}
-                    </nav>
-                </aside>
+                                {tab.title}
+                            </Link>
+                        );
+                    })}
+                </nav>
 
-                <Separator className="my-6 lg:hidden" />
-
-                <div className="flex-1 md:max-w-2xl">
-                    <section className="max-w-xl space-y-12">
-                        {children}
-                    </section>
+                <div className="grid max-w-2xl gap-14 lg:col-span-8 lg:col-start-5 [&>*+*]:border-t [&>*+*]:border-hairline [&>*+*]:pt-12">
+                    {children}
                 </div>
             </div>
         </div>
