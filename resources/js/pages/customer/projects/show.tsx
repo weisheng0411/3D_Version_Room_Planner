@@ -146,6 +146,7 @@ export default function ShowProject({
                       length: project.room_length_m ?? 4.5,
                       width: project.room_width_m ?? 3.6,
                       height: project.room_height_m ?? 2.7,
+                      style: project.room_style,
                   };
 
         const editor = new EditorSceneClass(hostRef.current, spec, {
