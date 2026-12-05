@@ -15,6 +15,7 @@ declare module '@inertiajs/core' {
             sidebarOpen: boolean;
             /** Getting-started steps, for providers only. */
             providerGuide: GuideStep[] | null;
+            customerGuide: GuideStep[] | null;
             [key: string]: unknown;
         };
     }

@@ -6,12 +6,30 @@ import { useGuideVisibility } from '@/hooks/use-guide-visibility';
 import { cn } from '@/lib/utils';
 import type { GuideStep } from '@/types/guide';
 
+type Props = {
+    steps: GuideStep[];
+    /** The heading while steps remain. */
+    heading?: string;
+    /** The line shown once every step is done. */
+    doneText?: string;
+    /** Where hiding the guide is remembered; each guide has its own. */
+    storageKey?: string;
+    testId?: string;
+};
+
 /**
- * The provider's first-listing checklist: a progress bar, each step ticked
- * off from what they have actually done, and one clear button for the next.
+ * A first-steps checklist: a progress bar, each step ticked off from what
+ * the person has actually done, and one clear button for the next. Used by
+ * providers for their first listing and by customers for their first room.
  */
-export default function GettingStarted({ steps }: { steps: GuideStep[] }) {
-    const { isHidden, setHidden } = useGuideVisibility();
+export default function GettingStarted({
+    steps,
+    heading = 'Your first listing in four steps',
+    doneText = 'Your pieces are live and in customers’ rooms.',
+    storageKey,
+    testId = 'provider-guide',
+}: Props) {
+    const { isHidden, setHidden } = useGuideVisibility(storageKey);
 
     const doneCount = steps.filter((step) => step.done).length;
     const next = steps.find((step) => !step.done) ?? null;
@@ -34,7 +52,7 @@ export default function GettingStarted({ steps }: { steps: GuideStep[] }) {
         <section
             aria-labelledby="guide-heading"
             className="grid gap-6 rounded-[6px] border border-hairline bg-paper p-6 sm:p-8"
-            data-test="provider-guide"
+            data-test={testId}
         >
             <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="grid gap-2">
@@ -45,14 +63,10 @@ export default function GettingStarted({ steps }: { steps: GuideStep[] }) {
                         id="guide-heading"
                         className={cn(display, 'text-3xl sm:text-4xl')}
                     >
-                        {next
-                            ? 'Your first listing in four steps'
-                            : 'You’re all set'}
+                        {next ? heading : 'You’re all set'}
                     </h2>
                     <p className="text-sm text-umber">
-                        {next
-                            ? `Next: ${next.title.toLowerCase()}.`
-                            : 'Your pieces are live and in customers’ rooms.'}
+                        {next ? `Next: ${next.title.toLowerCase()}.` : doneText}
                     </p>
                 </div>
                 <div className="flex items-center gap-3">

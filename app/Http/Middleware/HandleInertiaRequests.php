@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Support\CustomerGuide;
 use App\Support\ProviderGuide;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -44,6 +45,9 @@ class HandleInertiaRequests extends Middleware
             ],
             'providerGuide' => fn () => $request->user()?->isProvider()
                 ? ProviderGuide::for($request->user())
+                : null,
+            'customerGuide' => fn () => $request->user()?->isCustomer()
+                ? CustomerGuide::for($request->user())
                 : null,
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];

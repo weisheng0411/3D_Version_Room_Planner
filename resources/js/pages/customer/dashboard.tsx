@@ -1,10 +1,12 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import { ArrowRight, Plus, Ruler } from 'lucide-react';
+import GettingStarted from '@/components/provider/getting-started';
 import PhotoFrame, { photos } from '@/components/site/photo-frame';
 import { SiteLink } from '@/components/site/site-button';
 import { Eyebrow, display } from '@/components/site/site-text';
 import EmptyState from '@/components/studio/empty-state';
 import ProjectCard from '@/components/studio/project-card';
+import { CUSTOMER_GUIDE_KEY } from '@/hooks/use-guide-visibility';
 import { greeting } from '@/lib/greeting';
 import { cn } from '@/lib/utils';
 import { create, index } from '@/routes/customer/projects';
@@ -19,7 +21,7 @@ export default function CustomerDashboard({
     projectCount,
     recentProjects,
 }: Props) {
-    const { auth } = usePage().props;
+    const { auth, customerGuide } = usePage().props;
     const firstName = auth.user.name.split(' ')[0];
 
     return (
@@ -61,6 +63,16 @@ export default function CustomerDashboard({
                     </div>
                 </section>
 
+                {customerGuide && (
+                    <GettingStarted
+                        steps={customerGuide}
+                        heading="Your first room in four steps"
+                        doneText="Your room is planned and saved. Start another, or keep refining it."
+                        storageKey={CUSTOMER_GUIDE_KEY}
+                        testId="customer-guide"
+                    />
+                )}
+
                 <section
                     aria-labelledby="recent-heading"
                     className="grid gap-8"
@@ -90,7 +102,7 @@ export default function CustomerDashboard({
                         <EmptyState
                             icon={Ruler}
                             title="No rooms yet"
-                            text="A project is one room: typed from its measurements, or uploaded as a 3D model."
+                            text="A project is one room: typed from its measurements, or built from a photo."
                             action={
                                 <SiteLink href={create()} variant="dark">
                                     <Plus

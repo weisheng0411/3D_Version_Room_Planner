@@ -24,6 +24,57 @@ class DashboardTest extends TestCase
                 ->has('recentProjects', 0));
     }
 
+    public function test_a_new_customer_is_guided_to_create_their_first_room(): void
+    {
+        $this->actingAs(User::factory()->create())
+            ->get(route('customer.dashboard'))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->has('customerGuide', 4)
+                ->where('customerGuide.0.key', 'room')
+                ->where('customerGuide.0.done', false)
+                ->where('customerGuide.0.href', route('customer.projects.create'))
+                ->where('customerGuide.1.done', false)
+                ->where('customerGuide.2.done', false)
+                ->where('customerGuide.3.done', false)
+                ->where('providerGuide', null));
+    }
+
+    public function test_guide_steps_tick_off_from_what_the_customer_has_done(): void
+    {
+        $project = DesignProject::factory()->create(['budget_range' => null, 'thumbnail_path' => null]);
+
+        $this->actingAs($project->customer)
+            ->get(route('customer.dashboard'))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('customerGuide.0.done', true)
+                ->where('customerGuide.1.done', false)
+                ->where('customerGuide.1.href', route('customer.projects.show', $project))
+                ->where('customerGuide.2.done', false)
+                ->where('customerGuide.3.done', false));
+
+        $project->update(['budget_range' => '1000_3000']);
+        $project->forceFill(['thumbnail_path' => 'projects/'.$project->id.'/thumbnail.webp'])->save();
+        ProjectItem::factory()->for($project, 'project')->create();
+
+        $this->actingAs($project->customer)
+            ->get(route('customer.dashboard'))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('customerGuide.1.done', true)
+                ->where('customerGuide.2.done', true)
+                ->where('customerGuide.3.done', true));
+    }
+
+    public function test_the_guide_follows_customers_to_other_pages_but_not_providers(): void
+    {
+        $this->actingAs(User::factory()->create())
+            ->get(route('customer.projects.index'))
+            ->assertInertia(fn (AssertableInertia $page) => $page->has('customerGuide', 4));
+
+        $this->actingAs(User::factory()->provider()->create())
+            ->get(route('provider.dashboard'))
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('customerGuide', null));
+    }
+
     public function test_recent_projects_show_their_size_piece_count_and_total(): void
     {
         $project = DesignProject::factory()->create([
