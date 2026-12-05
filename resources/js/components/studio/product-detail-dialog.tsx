@@ -105,7 +105,7 @@ export default function ProductDetailDialog({
                                     </div>
                                 ))}
                             </dl>
-                            {fit && fit.strategy === 'uniform' && (
+                            {fit && fit.strategy === 'flat' && (
                                 <FitNotice fit={fit} />
                             )}
                             {product.provider_name && (

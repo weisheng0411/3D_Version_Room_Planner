@@ -20,6 +20,7 @@ export type Product = {
     defect_notes: string | null;
     status: 'draft' | 'published';
     is_sample: boolean;
+    photo_url: string | null;
     model_url: string | null;
     model_format: string | null;
     provider_name?: string;

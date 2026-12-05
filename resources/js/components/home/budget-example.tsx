@@ -71,7 +71,7 @@ export default function BudgetExample() {
                         data-reveal
                         className="max-w-md text-lg leading-relaxed text-umber"
                     >
-                        RoomFit watches the total as you design. When it runs
+                        Planova watches the total as you design. When it runs
                         over, it suggests a second-hand piece that looks the
                         part, from a seller nearby.
                     </p>

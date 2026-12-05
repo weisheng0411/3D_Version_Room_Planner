@@ -1,6 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import { Menu, X } from 'lucide-react';
 import { useState } from 'react';
+import AppLogoIcon from '@/components/app-logo-icon';
 import { SiteLink } from '@/components/site/site-button';
 import { cn } from '@/lib/utils';
 import { dashboard, home, login, register } from '@/routes';
@@ -16,11 +17,12 @@ export function Wordmark({ className }: { className?: string }) {
         <Link
             href={home()}
             className={cn(
-                'font-serif text-[26px] leading-none tracking-[-0.02em] text-espresso',
+                'inline-flex shrink-0 items-center gap-1.5 text-[24px] leading-none font-semibold tracking-tight text-[#373452]',
                 className,
             )}
         >
-            RoomFit
+            <AppLogoIcon className="size-7" />
+            Planova
         </Link>
     );
 }

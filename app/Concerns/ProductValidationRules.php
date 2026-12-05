@@ -29,6 +29,7 @@ trait ProductValidationRules
             'width_m' => ['required', 'numeric', 'min:0.05', 'max:20'],
             'height_m' => ['required', 'numeric', 'min:0.05', 'max:10'],
             'defect_notes' => ['nullable', 'string', 'max:2000'],
+            'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:8192'],
             'model' => [$requiresModel ? 'required' : 'nullable', 'file', 'extensions:glb,gltf', new GltfModel],
         ];
     }

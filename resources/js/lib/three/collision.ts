@@ -152,6 +152,47 @@ export function clampInside(piece: Placement, room: RoomBounds): Placement {
     };
 }
 
+/** Start near the room centre and use a clear spot when one can be found. */
+export function initialPlacement(
+    piece: Placement,
+    room: RoomBounds,
+    occupied: Placement[],
+): Placement {
+    const centre = clampInside(piece, room);
+    const clear = (candidate: Placement) =>
+        !occupied.some((existing) => overlaps(candidate, existing));
+
+    if (clear(centre)) {
+        return centre;
+    }
+
+    const candidates: Placement[] = [];
+    const minX = room.minX + piece.length / 2;
+    const maxX = room.maxX - piece.length / 2;
+    const minZ = room.minZ + piece.width / 2;
+    const maxZ = room.maxZ - piece.width / 2;
+
+    if (minX > maxX || minZ > maxZ) {
+        return centre;
+    }
+
+    for (let x = 0; x <= 8; x++) {
+        for (let z = 0; z <= 8; z++) {
+            candidates.push({
+                ...centre,
+                x: minX + ((maxX - minX) * x) / 8,
+                z: minZ + ((maxZ - minZ) * z) / 8,
+            });
+        }
+    }
+
+    const distance = (candidate: Placement) =>
+        Math.hypot(candidate.x - centre.x, candidate.z - centre.z);
+    candidates.sort((a, b) => distance(a) - distance(b));
+
+    return candidates.find(clear) ?? centre;
+}
+
 export type Conflict = {
     /** Other pieces this one overlaps, by key. */
     overlaps: string[];

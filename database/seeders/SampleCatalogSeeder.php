@@ -46,7 +46,7 @@ class SampleCatalogSeeder extends Seeder
     public function run(): void
     {
         $provider = User::firstOrCreate(['email' => self::PROVIDER_EMAIL], [
-            'name' => 'RoomFit Samples',
+            'name' => 'Planova Samples',
             'role' => UserRole::Provider,
             'password' => Str::password(32),
         ]);
@@ -62,7 +62,7 @@ class SampleCatalogSeeder extends Seeder
 
             $product = $provider->products()->create([
                 'name' => $piece['name'],
-                'brand' => 'RoomFit Samples',
+                'brand' => 'Planova Samples',
                 'description' => $piece['description'],
                 'category' => $piece['category'],
                 'price' => $piece['price'],

@@ -31,6 +31,7 @@ use Illuminate\Support\Str;
  * @property float $width_m
  * @property float $height_m
  * @property string|null $defect_notes
+ * @property string|null $photo_path
  * @property string|null $model_path
  * @property ProductStatus $status
  * @property bool $is_sample
@@ -130,6 +131,36 @@ class Product extends Model
 
         if ($previous !== null) {
             app(PublicMedia::class)->delete($previous);
+        }
+    }
+
+    public function photoUrl(): ?string
+    {
+        $media = app(PublicMedia::class);
+        $path = $this->photo_path;
+
+        if ($path === null && $this->is_sample && $this->model_path !== null) {
+            $sample = 'images/marketplace/'.pathinfo($this->model_path, PATHINFO_FILENAME).'.jpg';
+
+            if (is_file(public_path($sample))) {
+                return asset($sample);
+            }
+        }
+
+        $path ??= $media->firstPhoto($this->filesDirectory().'/photos');
+
+        return $path === null ? null : $media->url($path);
+    }
+
+    public function replacePhoto(UploadedFile $photo): void
+    {
+        $media = app(PublicMedia::class);
+        $previous = $this->photo_path;
+        $path = $media->putFileAs($this->filesDirectory().'/photos', $photo, Str::uuid().'.'.$photo->extension());
+        $this->forceFill(['photo_path' => $path])->save();
+
+        if ($previous !== null) {
+            $media->delete($previous);
         }
     }
 

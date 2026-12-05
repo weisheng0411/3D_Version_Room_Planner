@@ -39,8 +39,12 @@ class ProductController extends Controller
 
     public function store(StoreProductRequest $request): RedirectResponse
     {
-        $product = $request->user()->products()->create($request->safe()->except('model'));
+        $product = $request->user()->products()->create($request->safe()->except(['model', 'photo']));
         $product->replaceModel($request->file('model'));
+
+        if ($request->hasFile('photo')) {
+            $product->replacePhoto($request->file('photo'));
+        }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Product saved as a draft. Check the preview, then publish.']);
 
@@ -60,10 +64,14 @@ class ProductController extends Controller
 
     public function update(UpdateProductRequest $request, Product $product): RedirectResponse
     {
-        $product->update($request->safe()->except('model'));
+        $product->update($request->safe()->except(['model', 'photo']));
 
         if ($request->hasFile('model')) {
             $product->replaceModel($request->file('model'));
+        }
+
+        if ($request->hasFile('photo')) {
+            $product->replacePhoto($request->file('photo'));
         }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Product updated.']);

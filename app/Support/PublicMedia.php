@@ -116,6 +116,22 @@ class PublicMedia
         Storage::disk('public')->deleteDirectory($directory);
     }
 
+    public function firstPhoto(string $directory): ?string
+    {
+        $paths = app()->isProduction()
+            ? DB::table('public_media')->where('path', 'like', $directory.'/%')
+                ->where('position', 0)->orderBy('path')->pluck('path')
+            : Storage::disk('public')->files($directory);
+
+        foreach ($paths as $path) {
+            if (in_array(strtolower(pathinfo($path, PATHINFO_EXTENSION)), ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                return $path;
+            }
+        }
+
+        return null;
+    }
+
     public function url(string $path): string
     {
         return app()->isProduction()

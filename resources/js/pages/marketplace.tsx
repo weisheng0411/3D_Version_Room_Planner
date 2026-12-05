@@ -7,7 +7,6 @@ import { SelectField } from '@/components/site/site-field';
 import EmptyState from '@/components/studio/empty-state';
 import PageHeader from '@/components/studio/page-header';
 import ProductCard from '@/components/studio/product-card';
-import ProductDetailDialog from '@/components/studio/product-detail-dialog';
 import { marketplace } from '@/routes';
 import { create as createProject } from '@/routes/customer/projects';
 import { store as addItem } from '@/routes/customer/projects/items';
@@ -112,7 +111,7 @@ export default function Marketplace({
     const { auth } = usePage().props;
     const isCustomer = auth.user?.role === 'customer';
     const [search, setSearch] = useState(filters.search ?? '');
-    const [previewing, setPreviewing] = useState<Product | null>(null);
+    const [previewingId, setPreviewingId] = useState<number | null>(null);
 
     function filter(changes: Partial<Filters>) {
         const query = Object.fromEntries(
@@ -168,7 +167,7 @@ export default function Marketplace({
                                     onChange={(event) =>
                                         setSearch(event.target.value)
                                     }
-                                    placeholder="Sofa, oak, RoomFit…"
+                                    placeholder="Sofa, oak, Planova…"
                                     className="h-12 w-full rounded-[6px] border border-hairline bg-paper pr-4 pl-11 text-[15px] placeholder:text-umber/45 hover:border-espresso/30 focus:border-espresso/60 focus:shadow-[0_0_0_3px_rgb(180_83_42/0.12)] focus:outline-none"
                                 />
                             </div>
@@ -238,7 +237,15 @@ export default function Marketplace({
                             <li key={product.id} className="grid">
                                 <ProductCard
                                     product={product}
-                                    onPreview={() => setPreviewing(product)}
+                                    inlinePreview
+                                    showingModel={previewingId === product.id}
+                                    onPreview={() =>
+                                        setPreviewingId((id) =>
+                                            id === product.id
+                                                ? null
+                                                : product.id,
+                                        )
+                                    }
                                 >
                                     {isCustomer && (
                                         <AddToProject
@@ -277,20 +284,6 @@ export default function Marketplace({
                     </nav>
                 )}
             </div>
-
-            <ProductDetailDialog
-                product={previewing}
-                onClose={() => setPreviewing(null)}
-                actions={
-                    previewing &&
-                    isCustomer && (
-                        <AddToProject
-                            product={previewing}
-                            projects={projects}
-                        />
-                    )
-                }
-            />
         </>
     );
 }

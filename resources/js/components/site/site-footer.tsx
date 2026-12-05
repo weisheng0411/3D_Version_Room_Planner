@@ -1,4 +1,5 @@
 import { Link } from '@inertiajs/react';
+import { Wordmark } from '@/components/site/site-nav';
 import { login, register } from '@/routes';
 
 const columns = [
@@ -23,9 +24,7 @@ export default function SiteFooter() {
         <footer className="bg-espresso text-paper/70">
             <div className="mx-auto grid max-w-[90rem] gap-12 px-5 pt-16 pb-10 sm:px-10 lg:grid-cols-[2fr_1fr_1fr_1fr]">
                 <div className="grid content-start gap-4">
-                    <p className="font-serif text-4xl leading-none text-paper">
-                        RoomFit
-                    </p>
+                    <Wordmark className="w-fit text-3xl text-paper" />
                     <p className="max-w-xs text-sm leading-relaxed">
                         Plan the room, place real pieces, keep to the budget.
                         Then buy.
@@ -67,7 +66,7 @@ export default function SiteFooter() {
                 </nav>
             </div>
             <div className="mx-auto flex max-w-[90rem] flex-col gap-2 border-t border-paper/10 px-5 py-6 text-xs text-paper/40 sm:flex-row sm:justify-between sm:px-10">
-                <span>© {new Date().getFullYear()} RoomFit</span>
+                <span>© {new Date().getFullYear()} Planova</span>
                 <span>Photos, prices and listings are samples.</span>
             </div>
         </footer>

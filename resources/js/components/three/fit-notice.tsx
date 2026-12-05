@@ -7,8 +7,7 @@ const triple = (size: { length: number; width: number; height: number }) =>
     `${metres(size.length)} × ${metres(size.width)} × ${metres(size.height)}`;
 
 /**
- * Says how an uploaded model was scaled to the stated size: matched
- * exactly, or scaled evenly because its proportions are different.
+ * Shows the physical size of the scaled model and flags missing thickness.
  */
 export default function FitNotice({
     fit,
@@ -42,18 +41,16 @@ export default function FitNotice({
                     />
                 )}
                 {isExact
-                    ? 'The model matches the stated size.'
-                    : `The model’s proportions differ from the stated size by ${Math.round(fit.mismatch * 100)}%. It is scaled evenly to fit inside the stated size, so its shape is kept.`}
+                    ? 'The model is scaled to your entered dimensions.'
+                    : 'This model is flat on at least one axis. Upload a model with thickness on that axis to match all three dimensions.'}
             </p>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 font-mono text-xs text-umber tabular-nums">
-                <dt>As modelled</dt>
-                <dd>{triple(fit.original)}</dd>
-                <dt>In rooms</dt>
+                <dt>Model size</dt>
                 <dd>{triple(fit.fitted)}</dd>
             </dl>
             {fit.turned && (
                 <p className="text-xs text-umber">
-                    Turned 90° so its long side runs along the length.
+                    Turned 90° to align with the entered footprint.
                 </p>
             )}
         </div>

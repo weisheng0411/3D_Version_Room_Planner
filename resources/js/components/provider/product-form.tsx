@@ -30,6 +30,7 @@ type ProductFormData = {
     height_m: string;
     defect_notes: string;
     model: File | null;
+    photo: File | null;
 };
 
 type Props = {
@@ -63,6 +64,7 @@ export default function ProductForm({
         height_m: product ? String(product.height_m) : '',
         defect_notes: product?.defect_notes ?? '',
         model: null,
+        photo: null,
     });
     const [fit, setFit] = useState<FitResult | null>(null);
     const [previewError, setPreviewError] = useState<string | null>(null);
@@ -127,7 +129,7 @@ export default function ProductForm({
 
         const options = {
             preserveScroll: true,
-            onSuccess: () => form.reset('model'),
+            onSuccess: () => form.reset('model', 'photo'),
         };
 
         if (product) {
@@ -151,6 +153,40 @@ export default function ProductForm({
                     >
                         Details
                     </h2>
+
+                    <div className="grid gap-3">
+                        {product?.photo_url && (
+                            <img
+                                src={product.photo_url}
+                                alt={product.name}
+                                className="size-24 rounded-[6px] object-cover"
+                            />
+                        )}
+                        <FileDrop
+                            label={
+                                product?.photo_url
+                                    ? 'Replace product photo'
+                                    : 'Upload a product photo'
+                            }
+                            hint="JPEG, PNG or WebP · up to 8 MB"
+                            accept="image/jpeg,image/png,image/webp"
+                            disabled={form.processing}
+                            error={form.errors.photo}
+                            onFiles={(files) =>
+                                form.setData('photo', files[0] ?? null)
+                            }
+                        >
+                            {form.data.photo && (
+                                <button
+                                    type="button"
+                                    className="text-sm text-umber underline"
+                                    onClick={() => form.setData('photo', null)}
+                                >
+                                    Remove {form.data.photo.name}
+                                </button>
+                            )}
+                        </FileDrop>
+                    </div>
 
                     <div className="grid gap-6 sm:grid-cols-2">
                         <TextField
@@ -369,8 +405,7 @@ export default function ProductForm({
                     {fit && statedSize && <FitNotice fit={fit} />}
                     {previewUrl && !statedSize && !previewError && (
                         <p className="text-xs text-umber">
-                            Shown at its modelled size. Enter the real size to
-                            see it scaled.
+                            Enter length, width and height to scale the preview.
                         </p>
                     )}
 

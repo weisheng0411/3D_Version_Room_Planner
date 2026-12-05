@@ -1,4 +1,5 @@
-import { Head, Link } from '@inertiajs/react';
+import { Wordmark } from '@/components/site/site-nav';
+import { Head } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import { applyPlan, sampleProject } from '@/components/budget/budget-data';
 import BudgetPanel from '@/components/budget/budget-panel';
@@ -8,7 +9,6 @@ import { setSceneView } from '@/components/budget/scene-bridge';
 import type { SceneView } from '@/components/budget/scene-bridge';
 import VenueScene from '@/components/budget/venue-scene';
 import { cn } from '@/lib/utils';
-import { home } from '@/routes';
 
 type PreviewState = 'over' | 'within' | 'loading' | 'empty';
 
@@ -53,12 +53,7 @@ export default function BudgetPreview() {
             <Head title="Budget panel preview" />
             <div className="relative flex min-h-dvh flex-col bg-canvas text-stone-900 lg:h-dvh lg:overflow-hidden">
                 <header className="relative z-40 flex flex-wrap items-center justify-between gap-3 px-5 py-4 lg:px-8">
-                    <Link
-                        href={home()}
-                        className="text-[15px] font-semibold tracking-tight"
-                    >
-                        RoomFit
-                    </Link>
+                    <Wordmark />
                     <div className="flex flex-wrap items-center gap-2 rounded-full bg-stone-900 py-1 pr-1 pl-3.5 text-white">
                         <span className="font-mono text-[10px] tracking-[0.18em] text-white/50 uppercase">
                             Review
