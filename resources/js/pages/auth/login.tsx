@@ -1,117 +1,121 @@
-import { Form, Head } from '@inertiajs/react';
-import InputError from '@/components/input-error';
-import PasswordInput from '@/components/password-input';
-import TextLink from '@/components/text-link';
-import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Spinner } from '@/components/ui/spinner';
-import { register } from '@/routes';
-import { store } from '@/routes/login';
-import { request } from '@/routes/password';
-import PasskeyVerify from '@/components/passkey-verify';
+import { Head, usePage } from '@inertiajs/react';
+import { useState } from 'react';
+import {
+    BlueprintLogin,
+    FloatingLogin,
+    ImmersiveLogin,
+} from '@/components/login/login-designs';
+import type { LoginDesignProps } from '@/components/login/login-designs';
+import type { LoginDesign } from '@/components/login/login-panel';
+import { cn } from '@/lib/utils';
 
-type Props = {
-    status?: string;
-    canResetPassword: boolean;
-};
+type Props = LoginDesignProps;
 
-export default function Login({ status, canResetPassword }: Props) {
+const designs: Array<{
+    key: LoginDesign;
+    letter: string;
+    label: string;
+    component: (props: LoginDesignProps) => React.ReactNode;
+}> = [
+    {
+        key: 'blueprint',
+        letter: 'A',
+        label: 'Wireframe',
+        component: BlueprintLogin,
+    },
+    {
+        key: 'floating',
+        letter: 'B',
+        label: 'Floating',
+        component: FloatingLogin,
+    },
+    {
+        key: 'immersive',
+        letter: 'C',
+        label: 'Immersive',
+        component: ImmersiveLogin,
+    },
+];
+
+function designFromUrl(url: string): LoginDesign {
+    const requested = new URL(url, 'http://localhost').searchParams.get(
+        'design',
+    );
+
     return (
-        <>
-            <Head title="Log in" />
-
-            <PasskeyVerify />
-
-            <Form
-                {...store.form()}
-                resetOnSuccess={['password']}
-                className="flex flex-col gap-6"
-            >
-                {({ processing, errors }) => (
-                    <>
-                        <div className="grid gap-6">
-                            <div className="grid gap-2">
-                                <Label htmlFor="email">Email address</Label>
-                                <Input
-                                    id="email"
-                                    type="email"
-                                    name="email"
-                                    required
-                                    autoFocus
-                                    tabIndex={1}
-                                    autoComplete="email"
-                                    placeholder="email@example.com"
-                                />
-                                <InputError message={errors.email} />
-                            </div>
-
-                            <div className="grid gap-2">
-                                <div className="flex items-center">
-                                    <Label htmlFor="password">Password</Label>
-                                    {canResetPassword && (
-                                        <TextLink
-                                            href={request()}
-                                            className="ml-auto text-sm"
-                                            tabIndex={5}
-                                        >
-                                            Forgot your password?
-                                        </TextLink>
-                                    )}
-                                </div>
-                                <PasswordInput
-                                    id="password"
-                                    name="password"
-                                    required
-                                    tabIndex={2}
-                                    autoComplete="current-password"
-                                    placeholder="Password"
-                                />
-                                <InputError message={errors.password} />
-                            </div>
-
-                            <div className="flex items-center space-x-3">
-                                <Checkbox
-                                    id="remember"
-                                    name="remember"
-                                    tabIndex={3}
-                                />
-                                <Label htmlFor="remember">Remember me</Label>
-                            </div>
-
-                            <Button
-                                type="submit"
-                                className="mt-4 w-full"
-                                tabIndex={4}
-                                disabled={processing}
-                                data-test="login-button"
-                            >
-                                {processing && <Spinner />}
-                                Log in
-                            </Button>
-                        </div>
-
-                        <div className="text-center text-sm text-muted-foreground">
-                            Don't have an account?{' '}
-                            <TextLink href={register()} tabIndex={5}>
-                                Sign up
-                            </TextLink>
-                        </div>
-                    </>
-                )}
-            </Form>
-
-            {status && (
-                <div className="mb-4 text-center text-sm font-medium text-green-600">
-                    {status}
-                </div>
-            )}
-        </>
+        designs.find((design) => design.letter.toLowerCase() === requested)
+            ?.key ?? 'blueprint'
     );
 }
 
-Login.layout = {
-    title: 'Log in to your account',
-    description: 'Enter your email and password below to log in',
-};
+/**
+ * Temporary switcher for comparing the three login design directions.
+ */
+function DesignSwitcher({
+    current,
+    onChange,
+}: {
+    current: LoginDesign;
+    onChange: (design: LoginDesign) => void;
+}) {
+    return (
+        <div
+            role="group"
+            aria-label="Compare design directions"
+            className="fixed top-4 right-4 z-50 flex items-center gap-1 rounded-full border border-white/15 bg-neutral-950/80 p-1 shadow-2xl backdrop-blur-xl sm:top-auto sm:right-auto sm:bottom-4 sm:left-1/2 sm:-translate-x-1/2"
+        >
+            {designs.map((design) => {
+                const isCurrent = design.key === current;
+
+                return (
+                    <button
+                        key={design.key}
+                        type="button"
+                        aria-pressed={isCurrent}
+                        onClick={() => onChange(design.key)}
+                        className={cn(
+                            'flex h-9 items-center gap-2 rounded-full px-3.5 text-xs font-medium transition-[background-color,color,transform] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:outline-none active:scale-95 motion-reduce:transition-none',
+                            isCurrent
+                                ? 'bg-white text-neutral-950'
+                                : 'text-neutral-300 hover:text-white',
+                        )}
+                    >
+                        <span className="font-mono">{design.letter}</span>
+                        <span className="hidden sm:inline">{design.label}</span>
+                    </button>
+                );
+            })}
+        </div>
+    );
+}
+
+export default function Login({ status, canResetPassword }: Props) {
+    const { url } = usePage();
+    const [design, setDesign] = useState<LoginDesign>(() => designFromUrl(url));
+    const current = designs.find((item) => item.key === design) ?? designs[0];
+    const Design = current.component;
+
+    const changeDesign = (next: LoginDesign): void => {
+        setDesign(next);
+
+        const url = new URL(window.location.href);
+        url.searchParams.set(
+            'design',
+            designs.find((item) => item.key === next)?.letter.toLowerCase() ??
+                'a',
+        );
+        window.history.replaceState(window.history.state, '', url);
+    };
+
+    return (
+        <>
+            <Head title="Log in" />
+            <Design
+                key={design}
+                status={status}
+                canResetPassword={canResetPassword}
+            />
+            <DesignSwitcher current={design} onChange={changeDesign} />
+        </>
+    );
+}
