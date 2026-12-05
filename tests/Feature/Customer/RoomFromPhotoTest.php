@@ -1,0 +1,219 @@
+<?php
+
+namespace Tests\Feature\Customer;
+
+use App\Enums\RoomSource;
+use App\Models\DesignProject;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia;
+use PHPUnit\Framework\Attributes\TestWith;
+use Tests\TestCase;
+
+class RoomFromPhotoTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const GEMINI_URL = 'generativelanguage.googleapis.com/v1beta/models/gemini-test:generateContent';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Storage::fake('public');
+        config([
+            'services.gemini.api_key' => 'test-key',
+            'services.gemini.model' => 'gemini-test',
+        ]);
+    }
+
+    public function test_the_ai_reads_the_photo_and_the_customer_reviews_what_it_saw(): void
+    {
+        $customer = User::factory()->create();
+        $this->fakeGemini($this->reading());
+
+        $response = $this->actingAs($customer)->post(route('customer.projects.from-photo.analyse'), $this->upload());
+
+        $draftId = str($response->headers->get('Location'))->after('draft=')->toString();
+        $response->assertRedirect(route('customer.projects.from-photo.create', ['draft' => $draftId]));
+
+        Http::assertSent(fn (Request $request) => $request['contents'][0]['parts'][0]['inline_data']['mime_type'] === 'image/jpeg'
+            && $request['contents'][0]['parts'][0]['inline_data']['data'] !== '');
+
+        $this->actingAs($customer)
+            ->get(route('customer.projects.from-photo.create', ['draft' => $draftId]))
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->component('customer/projects/from-photo')
+                ->where('draft.name', 'Bedroom')
+                ->where('draft.analysis.length', 4.5)
+                ->where('draft.analysis.width', 5)
+                ->where('draft.analysis.style.wall_colour', '#b8b8be')
+                ->where('draft.analysis.style.floor', 'light_wood')
+                ->where('draft.analysis.style.openings.0.wall', 'right')
+                ->where('draft.analysis.style.openings.0.offset', -1.25)
+                ->has('floors', 5));
+
+        $this->assertDatabaseEmpty('design_projects');
+    }
+
+    public function test_a_photo_that_is_not_a_room_is_turned_away(): void
+    {
+        Http::preventStrayRequests();
+        $this->fakeGemini([...$this->reading(), 'is_room' => false]);
+
+        $this->actingAs(User::factory()->create())
+            ->post(route('customer.projects.from-photo.analyse'), $this->upload())
+            ->assertSessionHasErrors('photo');
+
+        $this->assertEmpty(Storage::disk('public')->allFiles());
+    }
+
+    #[TestWith([429])]
+    #[TestWith([503])]
+    public function test_a_busy_ai_service_is_reported_on_the_photo(int $status): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([self::GEMINI_URL => Http::response([], $status)]);
+
+        $this->actingAs(User::factory()->create())
+            ->post(route('customer.projects.from-photo.analyse'), $this->upload())
+            ->assertSessionHasErrors(['photo' => 'The AI service is busy or the free quota is used up. Please try again in a minute.']);
+    }
+
+    public function test_the_confirmed_room_becomes_a_project_with_its_photo_and_look(): void
+    {
+        $customer = User::factory()->create();
+        $draftId = $this->analysedDraft($customer);
+
+        $response = $this->actingAs($customer)->post(route('customer.projects.from-photo.store'), $this->confirmed($draftId, [
+            'openings' => [
+                ['type' => 'window', 'wall' => 'right', 'offset' => 9, 'width' => 1.2, 'height' => 1.4, 'bottom' => 1],
+                ['type' => 'door', 'wall' => 'back', 'offset' => 0, 'width' => 0.9, 'height' => 2.1, 'bottom' => 0.5],
+            ],
+        ]));
+
+        $project = DesignProject::sole();
+        $response->assertRedirect(route('customer.projects.show', $project));
+        $this->assertSame($customer->id, $project->customer_id);
+        $this->assertSame(RoomSource::Photo, $project->room_source);
+        $this->assertSame([4.2, 3.8, 2.7], [$project->room_length_m, $project->room_width_m, $project->room_height_m]);
+        $this->assertEquals([
+            'wall_colour' => '#aabbcc',
+            'floor' => 'tile',
+            'openings' => [
+                ['type' => 'window', 'wall' => 'right', 'offset' => 1.25, 'width' => 1.2, 'height' => 1.4, 'bottom' => 1.0],
+                ['type' => 'door', 'wall' => 'back', 'offset' => 0.0, 'width' => 0.9, 'height' => 2.1, 'bottom' => 0.0],
+            ],
+        ], $project->room_style);
+        Storage::disk('public')->assertExists($project->room_photo_path);
+        $this->assertStringStartsWith($project->filesDirectory().'/', $project->room_photo_path);
+        $this->assertEmpty(Storage::disk('public')->files('room-photo-drafts'));
+
+        $this->actingAs($customer)
+            ->get(route('customer.projects.from-photo.create', ['draft' => $draftId]))
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('draft', null));
+    }
+
+    public function test_customers_cannot_build_a_room_from_someone_elses_photo(): void
+    {
+        $draftId = $this->analysedDraft(User::factory()->create());
+
+        $this->actingAs(User::factory()->create())
+            ->post(route('customer.projects.from-photo.store'), $this->confirmed($draftId))
+            ->assertSessionHasErrors('draft');
+
+        $this->assertDatabaseEmpty('design_projects');
+    }
+
+    public function test_the_room_must_have_a_real_size_colour_and_floor(): void
+    {
+        $customer = User::factory()->create();
+        $draftId = $this->analysedDraft($customer);
+
+        $this->actingAs($customer)
+            ->post(route('customer.projects.from-photo.store'), $this->confirmed($draftId, [
+                'room_length_m' => 0,
+                'wall_colour' => 'grey',
+                'floor' => 'marble',
+                'openings' => [['type' => 'skylight', 'wall' => 'ceiling', 'offset' => 0, 'width' => 1, 'height' => 1, 'bottom' => 0]],
+            ]))
+            ->assertSessionHasErrors(['room_length_m', 'wall_colour', 'floor', 'openings.0.type', 'openings.0.wall']);
+    }
+
+    private function analysedDraft(User $customer): string
+    {
+        $this->fakeGemini($this->reading());
+        $response = $this->actingAs($customer)->post(route('customer.projects.from-photo.analyse'), $this->upload());
+
+        return str($response->headers->get('Location'))->after('draft=')->toString();
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    private function confirmed(string $draftId, array $overrides = []): array
+    {
+        return [
+            'draft' => $draftId,
+            'name' => 'Bedroom',
+            'room_length_m' => 4.2,
+            'room_width_m' => 3.8,
+            'room_height_m' => 2.7,
+            'wall_colour' => '#AABBCC',
+            'floor' => 'tile',
+            'openings' => [],
+            ...$overrides,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function upload(): array
+    {
+        return [
+            'name' => 'Bedroom',
+            'photo' => UploadedFile::fake()->image('room.jpg', 640, 480),
+        ];
+    }
+
+    /**
+     * What the AI reads from an empty room with one window on the right wall.
+     *
+     * @return array<string, mixed>
+     */
+    private function reading(): array
+    {
+        return [
+            'is_room' => true,
+            'room_type' => 'empty room',
+            'summary' => 'An empty room with grey walls and a wood floor.',
+            'length_m' => 4.5,
+            'width_m' => 5,
+            'height_m' => 2.8,
+            'wall_colour' => '#B8B8BE',
+            'floor' => 'light_wood',
+            'openings' => [
+                ['type' => 'window', 'wall' => 'right', 'position' => 0.75, 'width_m' => 1.2, 'height_m' => 1.4, 'bottom_m' => 1],
+            ],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $answer
+     */
+    private function fakeGemini(array $answer): void
+    {
+        Http::fake([
+            self::GEMINI_URL => Http::response([
+                'candidates' => [['content' => ['parts' => [['text' => json_encode($answer)]]]]],
+            ]),
+        ]);
+    }
+}

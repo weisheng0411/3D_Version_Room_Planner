@@ -31,6 +31,8 @@ class DesignProjectResource extends JsonResource
             'room_length_m' => $this->room_length_m,
             'room_width_m' => $this->room_width_m,
             'room_height_m' => $this->room_height_m,
+            'room_style' => $this->room_style,
+            'room_photo_url' => $this->room_photo_path === null ? null : $disk->url($this->room_photo_path),
             'budget' => $this->budget,
             'thumbnail_url' => $this->thumbnail_path === null ? null : $disk->url($this->thumbnail_path),
             'status' => $this->status()->value,

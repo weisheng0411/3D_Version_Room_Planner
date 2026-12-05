@@ -107,6 +107,22 @@ class RoomLayoutPlannerTest extends TestCase
         $this->assertFalse($inFrontOfBed);
     }
 
+    public function test_only_pieces_lower_than_a_window_sill_stand_in_front_of_it(): void
+    {
+        $window = ['x' => 0.0, 'z' => -1.25, 'rotation' => 0.0, 'length' => 1.3, 'width' => 0.5, 'category' => 'window', 'clear_below' => 0.9];
+
+        $positions = (new RoomLayoutPlanner)->place(self::ROOM, [$window], [
+            ['category' => 'storage', 'length' => 1.0, 'width' => 0.5, 'height' => 2.0, 'spot' => 'back_wall'],
+            ['category' => 'desk', 'length' => 1.2, 'width' => 0.6, 'height' => 0.75, 'spot' => 'back_wall'],
+        ]);
+
+        [$wardrobe, $desk] = $positions;
+
+        $this->assertGreaterThanOrEqual(0.65 + 0.5, abs($wardrobe['x']), 'The wardrobe moves along the wall, clear of the window.');
+        $this->assertSame(-1.5 + 0.3, $desk['z']);
+        $this->assertLessThan(0.65 + 0.6, abs($desk['x']), 'The low desk may stand under the window.');
+    }
+
     public function test_a_piece_with_no_free_space_is_left_out(): void
     {
         $positions = (new RoomLayoutPlanner)->place(self::ROOM, [], [

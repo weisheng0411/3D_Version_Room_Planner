@@ -32,7 +32,9 @@ import type { RoomBounds } from '@/lib/three/collision';
 import { fitModel, placeRoom } from '@/lib/three/fit-model';
 import type { Dimensions } from '@/lib/three/fit-model';
 import { describeLoadError, loadModel } from '@/lib/three/load-model';
+import { floorMaterial, openingModel } from '@/lib/three/room-look';
 import { addLights, stageScene } from '@/lib/three/stage';
+import type { RoomStyle } from '@/types';
 
 /** Where a piece stands and how it is sized. Rotation in degrees about Y. */
 export type Transform = {
@@ -51,7 +53,14 @@ export type PieceState = Transform & { key: string; productId: number };
 export type PieceModel = Dimensions & { url: string | null };
 
 export type RoomSpec =
-    | { kind: 'dimensions'; length: number; width: number; height: number }
+    | {
+          kind: 'dimensions';
+          length: number;
+          width: number;
+          height: number;
+          /** Wall colour, floor and openings of a room built from a photo. */
+          style?: RoomStyle | null;
+      }
     | { kind: 'upload'; url: string };
 
 export type RoomInfo = {
@@ -209,7 +218,12 @@ export class EditorScene {
         this.resize();
 
         if (room.kind === 'dimensions') {
-            this.buildDimensionRoom(room.length, room.width, room.height);
+            this.buildDimensionRoom(
+                room.length,
+                room.width,
+                room.height,
+                room.style ?? null,
+            );
         } else {
             this.loadUploadedRoom(room.url);
         }
@@ -448,10 +462,20 @@ export class EditorScene {
         this.callbacks.onRoom(info);
     }
 
-    private buildDimensionRoom(length: number, width: number, height: number) {
+    private buildDimensionRoom(
+        length: number,
+        width: number,
+        height: number,
+        style: RoomStyle | null,
+    ) {
         const floor = new Mesh(
             new PlaneGeometry(length, width),
-            new MeshStandardMaterial({ color: '#e4d6c3', roughness: 0.85 }),
+            style
+                ? floorMaterial(style.floor, length, width)
+                : new MeshStandardMaterial({
+                      color: '#e4d6c3',
+                      roughness: 0.85,
+                  }),
         );
         floor.rotation.x = -Math.PI / 2;
         floor.receiveShadow = true;
@@ -459,27 +483,31 @@ export class EditorScene {
 
         const thickness = 0.12;
         const wallMaterial = new MeshStandardMaterial({
-            color: '#f7f2ea',
+            color: style?.wall_colour ?? '#f7f2ea',
             roughness: 0.95,
             side: DoubleSide,
         });
         const sides = [
             {
+                name: 'back',
                 size: [length + thickness * 2, height, thickness],
                 at: [0, height / 2, -width / 2 - thickness / 2],
                 inward: [0, 0, 1],
             },
             {
+                name: 'front',
                 size: [length + thickness * 2, height, thickness],
                 at: [0, height / 2, width / 2 + thickness / 2],
                 inward: [0, 0, -1],
             },
             {
+                name: 'left',
                 size: [thickness, height, width],
                 at: [-length / 2 - thickness / 2, height / 2, 0],
                 inward: [1, 0, 0],
             },
             {
+                name: 'right',
                 size: [thickness, height, width],
                 at: [length / 2 + thickness / 2, height / 2, 0],
                 inward: [-1, 0, 0],
@@ -503,6 +531,26 @@ export class EditorScene {
                     side.inward[2],
                 ),
             });
+
+            // Windows and doors sit just inside the wall and hide with it.
+            for (const opening of style?.openings ?? []) {
+                if (opening.wall !== side.name) {
+                    continue;
+                }
+
+                const model = openingModel(opening);
+                const along = opening.offset;
+                const inset = thickness / 2 + 0.004;
+                const centreY =
+                    opening.bottom + opening.height / 2 - height / 2;
+                model.position.set(
+                    side.inward[2] !== 0 ? along : side.inward[0] * inset,
+                    centreY,
+                    side.inward[2] !== 0 ? side.inward[2] * inset : along,
+                );
+                model.rotation.y = Math.atan2(side.inward[0], side.inward[2]);
+                mesh.add(model);
+            }
         }
 
         this.setRoom({
