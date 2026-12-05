@@ -1,5 +1,5 @@
 import { Head, Link, usePage } from '@inertiajs/react';
-import { ArrowRight, Plus, Ruler } from 'lucide-react';
+import { ArrowRight, Home, Plus, Ruler, Sparkles } from 'lucide-react';
 import PhotoFrame, { photos } from '@/components/site/photo-frame';
 import { SiteLink } from '@/components/site/site-button';
 import { Eyebrow, display } from '@/components/site/site-text';
@@ -7,6 +7,8 @@ import EmptyState from '@/components/studio/empty-state';
 import ProjectCard from '@/components/studio/project-card';
 import { cn } from '@/lib/utils';
 import { create, index } from '@/routes/customer/projects';
+import { index as modlyIndex } from '@/routes/customer/modly';
+import { index as modlyRoomIndex } from '@/routes/customer/modly/room';
 import type { DesignProject } from '@/types';
 
 type Props = {
@@ -51,15 +53,35 @@ export default function CustomerDashboard({
                                 ? 'Start with your room’s size and budget. Then place real pieces and watch the total.'
                                 : `You have ${projectCount} design ${projectCount === 1 ? 'project' : 'projects'}. Pick up where you left off, or start a new room.`}
                         </p>
-                        <SiteLink
-                            href={create()}
-                            scale="lg"
-                            className="w-fit"
-                            data-test="new-project-button"
-                        >
-                            <Plus className="size-5" aria-hidden="true" />
-                            New Design Project
-                        </SiteLink>
+                        <div className="flex flex-wrap gap-3">
+                            <SiteLink
+                                href={create()}
+                                scale="lg"
+                                className="w-fit"
+                                data-test="new-project-button"
+                            >
+                                <Plus className="size-5" aria-hidden="true" />
+                                New Design Project
+                            </SiteLink>
+                            <SiteLink
+                                href={modlyRoomIndex()}
+                                variant="outline"
+                                scale="lg"
+                                className="w-fit"
+                            >
+                                <Home className="size-5" aria-hidden="true" />
+                                Generate Room from Photo
+                            </SiteLink>
+                            <SiteLink
+                                href={modlyIndex()}
+                                variant="outline"
+                                scale="lg"
+                                className="w-fit"
+                            >
+                                <Sparkles className="size-5" aria-hidden="true" />
+                                Generate Furniture from Photo
+                            </SiteLink>
+                        </div>
                     </div>
                     <div className="relative hidden lg:col-span-5 lg:block">
                         <PhotoFrame

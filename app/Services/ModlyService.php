@@ -2,70 +2,139 @@
 
 namespace App\Services;
 
-use Illuminate\Http\Client\Response;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
-use InvalidArgumentException;
+use Illuminate\Support\Str;
 
 class ModlyService
 {
-    protected function client()
+    protected string $baseUrl;
+    protected string $defaultModel;
+    protected string $remesh;
+    protected int $textureResolution;
+    protected bool $enableTexture;
+    protected int $timeout;
+
+    public function __construct()
     {
-        return Http::baseUrl(config('services.modly.url'))
-            ->acceptJson()
-            ->connectTimeout(10)
-            ->timeout(300);
+        $this->baseUrl = rtrim(config('modly.base_url'), '/');
+        $this->defaultModel = config('modly.default_model');
+        $this->remesh = config('modly.remesh');
+        $this->textureResolution = config('modly.texture_resolution');
+        $this->enableTexture = config('modly.enable_texture');
+        $this->timeout = config('modly.timeout');
     }
 
-    public function checkConnection(): Response
-    {
-        return $this->client()->get('/health');
-    }
-
+    /**
+     * Submit a 2D image for 3D model generation.
+     * Returns the job_id for polling.
+     */
     public function generateFromImage(
-        string $imagePath,
-        array $options = []
-    ): Response {
-        if (!is_file($imagePath) || !is_readable($imagePath)) {
-            throw new InvalidArgumentException(
-                'Image file does not exist or cannot be read.'
-            );
+        \Illuminate\Http\UploadedFile $image,
+        ?string $modelId = null,
+        ?string $collection = null
+    ): string {
+        $response = $this->client()->attach(
+            'image',
+            file_get_contents($image->getRealPath()),
+            $image->getClientOriginalName(),
+            ['Content-Type' => $image->getMimeType()]
+        )->asMultipart()->post('/generate/from-image', [
+            'model_id' => $modelId ?? $this->defaultModel,
+            'remesh' => $this->remesh,
+            'enable_texture' => $this->enableTexture ? 'true' : 'false',
+            'texture_resolution' => (string) $this->textureResolution,
+            'collection' => $collection ?? 'RoomFit User Models',
+            'params' => '{}',
+        ]);
+
+        if (! $response->successful()) {
+            throw new \RuntimeException('Modly generation request failed: ' . $response->body());
         }
 
-        $image = file_get_contents($imagePath);
+        return $response->json('job_id');
+    }
 
-        $fields = [
-            'model_id' => $options['model_id'] ?? 'sf3d',
-            'collection' => $options['collection'] ?? 'Default',
-            'remesh' => $options['remesh'] ?? 'quad',
-            'enable_texture' => ($options['enable_texture'] ?? false)
-                ? 'true' : 'false',
-            'texture_resolution' => (string) (
-                $options['texture_resolution'] ?? 1024
-            ),
-            'params' => json_encode($options['params'] ?? []),
-        ];
+    /**
+     * Poll a generation job until completion.
+     * Returns the output URL when done.
+     */
+    public function waitForJob(string $jobId, int $pollInterval = 3): array
+    {
+        $start = time();
 
-        if (!empty($options['parent_run_id'])) {
-            $fields['parent_run_id'] = $options['parent_run_id'];
+        while (time() - $start < $this->timeout) {
+            $response = $this->client()->get("/generate/status/{$jobId}");
+
+            if (! $response->successful()) {
+                throw new \RuntimeException('Modly status check failed: ' . $response->body());
+            }
+
+            $data = $response->json();
+
+            if (($data['status'] ?? '') === 'done') {
+                return $data;
+            }
+
+            if (($data['status'] ?? '') === 'error') {
+                throw new \RuntimeException('Modly generation failed: ' . ($data['error'] ?? 'Unknown error'));
+            }
+
+            sleep($pollInterval);
         }
 
-        return $this->client()
-            ->attach('image', $image, basename($imagePath))
-            ->post('/generate/from-image', $fields);
+        throw new \RuntimeException('Modly generation timed out after ' . $this->timeout . ' seconds');
     }
 
-    public function getJobStatus(string $jobId): Response
-    {
-        return $this->client()->get("/generate/status/{$jobId}");
+    /**
+     * Generate a 3D model from an image in one call (blocking).
+     * Returns the output URL.
+     */
+    public function generateAndWait(
+        \Illuminate\Http\UploadedFile $image,
+        ?string $modelId = null,
+        ?string $collection = null
+    ): string {
+        $jobId = $this->generateFromImage($image, $modelId, $collection);
+        $result = $this->waitForJob($jobId);
+
+        return $result['output_url'] ?? throw new \RuntimeException('No output URL in Modly response');
     }
 
-    public function cancelJob(string $jobId): Response
+    /**
+     * List available models.
+     */
+    public function listModels(): array
     {
-        return $this->client()->post("/generate/cancel/{$jobId}");
+        $response = $this->client()->get('/models');
+
+        if (! $response->successful()) {
+            return [];
+        }
+
+        return $response->json() ?? [];
     }
 
-    public function health(): Response
+    /**
+     * Get the HTTP client configured for Modly.
+     */
+    protected function client(): PendingRequest
     {
-        return $this->client()->get('/health');
+        return Http::baseUrl($this->baseUrl)
+            ->timeout($this->timeout)
+            ->acceptJson()
+            ->retry(3, 1000);
+    }
+
+    /**
+     * Build the full download URL for a Modly output path.
+     */
+    public function resolveOutputUrl(string $outputPath): string
+    {
+        if (Str::startsWith($outputPath, 'http')) {
+            return $outputPath;
+        }
+
+        return $this->baseUrl . $outputPath;
     }
 }
