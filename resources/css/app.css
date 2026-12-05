@@ -12,6 +12,8 @@
         'Instrument Sans', ui-sans-serif, system-ui, sans-serif,
         'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
         'Noto Color Emoji';
+    --font-serif:
+        'Instrument Serif', ui-serif, Georgia, 'Times New Roman', serif;
     --font-mono:
         'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
@@ -27,6 +29,64 @@
             opacity: 1;
             transform: none;
             filter: none;
+        }
+    }
+
+    /*
+     * RoomFit brand, shared by every public page and the budget panel.
+     * Cream paper, espresso ink, terracotta for the one action that matters.
+     */
+    --color-brand: #b4532a;
+    --color-brand-strong: #96431f;
+    --color-canvas: #f4efe7;
+    --color-paper: #fbf8f3;
+    --color-sand: #e9e1d4;
+    --color-espresso: #2b211b;
+    --color-umber: #5b4a3e;
+    --color-hairline: rgb(43 33 27 / 0.12);
+    --color-warning: #b42318;
+
+    --animate-push-in: push-in 24s cubic-bezier(0.22, 1, 0.36, 1) both;
+    --animate-marquee: marquee 48s linear infinite;
+
+    @keyframes push-in {
+        from {
+            transform: scale(1);
+        }
+        to {
+            transform: scale(1.08);
+        }
+    }
+
+    @keyframes marquee {
+        from {
+            transform: translateX(0);
+        }
+        to {
+            transform: translateX(-50%);
+        }
+    }
+
+    --animate-panel-in: panel-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    --animate-grow-x: grow-x 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+
+    @keyframes panel-in {
+        from {
+            opacity: 0;
+            transform: translateY(6px);
+        }
+        to {
+            opacity: 1;
+            transform: none;
+        }
+    }
+
+    @keyframes grow-x {
+        from {
+            transform: scaleX(0);
+        }
+        to {
+            transform: scaleX(1);
         }
     }
 

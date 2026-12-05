@@ -1,78 +1,32 @@
-import { Head, Link, usePage } from '@inertiajs/react';
-import AppLogoIcon from '@/components/app-logo-icon';
-import RoomStory, { pressable } from '@/components/home/room-story';
-import { cn } from '@/lib/utils';
-import { dashboard, home, login, register } from '@/routes';
-
-function SiteNav() {
-    const { auth } = usePage().props;
-
-    return (
-        <header className="fixed inset-x-0 top-0 z-40 bg-[#f6f2ec]/80 backdrop-blur-md">
-            <nav className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between px-5 sm:px-10">
-                <Link
-                    href={home()}
-                    className="inline-flex items-center gap-2.5"
-                >
-                    <span className="flex size-8 items-center justify-center rounded-lg bg-[#c2410c] text-white">
-                        <AppLogoIcon className="size-4 fill-current" />
-                    </span>
-                    <span className="text-base font-semibold tracking-tight text-stone-900">
-                        RoomFit
-                    </span>
-                </Link>
-
-                <div className="flex items-center gap-2">
-                    {auth.user ? (
-                        <Link
-                            href={dashboard()}
-                            className={cn(
-                                'inline-flex h-11 items-center rounded-full bg-stone-900 px-5 text-sm font-medium text-white hover:bg-stone-800',
-                                pressable,
-                            )}
-                        >
-                            Open dashboard
-                        </Link>
-                    ) : (
-                        <>
-                            <Link
-                                href={login()}
-                                className={cn(
-                                    'hidden h-11 items-center rounded-full px-4 text-sm font-medium text-stone-600 hover:text-stone-900 sm:inline-flex',
-                                    pressable,
-                                )}
-                            >
-                                Log in
-                            </Link>
-                            <Link
-                                href={register()}
-                                className={cn(
-                                    'inline-flex h-11 items-center rounded-full bg-stone-900 px-5 text-sm font-medium text-white hover:bg-stone-800',
-                                    pressable,
-                                )}
-                            >
-                                Create account
-                            </Link>
-                        </>
-                    )}
-                </div>
-            </nav>
-        </header>
-    );
-}
+import { Head } from '@inertiajs/react';
+import BudgetExample from '@/components/home/budget-example';
+import ClosingCta from '@/components/home/closing-cta';
+import ForSellers from '@/components/home/for-sellers';
+import HeroSequence from '@/components/home/hero-sequence';
+import HowItWorks from '@/components/home/how-it-works';
+import Manifesto from '@/components/home/manifesto';
+import Marquee from '@/components/home/marquee';
+import SecondhandCompare from '@/components/home/secondhand-compare';
+import SiteFooter from '@/components/site/site-footer';
+import SiteNav from '@/components/site/site-nav';
 
 export default function Welcome() {
     return (
         <>
-            <Head title="Plan your room in 3D" />
-            <div className="min-h-svh bg-[#f6f2ec] text-stone-900 antialiased">
+            <Head title="See it in your room before you buy" />
+            <div className="min-h-svh bg-canvas font-sans text-espresso antialiased">
                 <SiteNav />
                 <main>
-                    <RoomStory />
+                    <HeroSequence />
+                    <Manifesto />
+                    <HowItWorks />
+                    <Marquee />
+                    <SecondhandCompare />
+                    <BudgetExample />
+                    <ForSellers />
+                    <ClosingCta />
                 </main>
-                <footer className="mx-auto w-full max-w-7xl px-5 py-10 text-xs text-stone-400 sm:px-10">
-                    Prices and photos on this page are samples.
-                </footer>
+                <SiteFooter />
             </div>
         </>
     );
