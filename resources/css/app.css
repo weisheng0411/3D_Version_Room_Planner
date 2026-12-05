@@ -42,6 +42,8 @@
     --color-canvas: #f4efe7;
     --color-paper: #fbf8f3;
     --color-sand: #e9e1d4;
+    /* Plain stage behind furniture stills: darker than cream fabric, lighter than walnut. */
+    --color-backdrop: #e2dcd2;
     --color-espresso: #2b211b;
     --color-umber: #5b4a3e;
     --color-hairline: rgb(43 33 27 / 0.12);
