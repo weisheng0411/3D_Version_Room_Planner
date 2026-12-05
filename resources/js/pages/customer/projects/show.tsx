@@ -409,6 +409,7 @@ export default function ShowProject({
     /**
      * Typing a search looks through the whole catalogue: the category and
      * condition filters go back to "all" so they never hide a match.
+     * Choosing a filter clears the search, so the two never combine.
      */
     function changeSearch(value: string) {
         setSearch(value);
@@ -486,17 +487,21 @@ export default function ShowProject({
                             <CompactSelect
                                 label="Category"
                                 value={filterCategory}
-                                onChange={setFilterCategory}
+                                onChange={(value) => {
+                                    setFilterCategory(value);
+                                    setSearch('');
+                                }}
                                 options={categories}
                             />
                             <CompactSelect
                                 label="Condition"
                                 value={filterCondition}
-                                onChange={(value) =>
+                                onChange={(value) => {
                                     setFilterCondition(
                                         value as 'new' | 'second_hand' | '',
-                                    )
-                                }
+                                    );
+                                    setSearch('');
+                                }}
                                 options={[
                                     { value: '', label: 'New & used' },
                                     { value: 'new', label: 'New' },
