@@ -22,6 +22,8 @@ export type Product = {
     is_sample: boolean;
     photo_url: string | null;
     model_url: string | null;
+    /** A saved still of the model; listings show it instead of drawing the model. */
+    thumbnail_url: string | null;
     model_format: string | null;
     provider_name?: string;
     placements_count?: number;

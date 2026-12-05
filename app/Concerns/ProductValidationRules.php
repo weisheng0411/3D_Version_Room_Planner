@@ -31,6 +31,8 @@ trait ProductValidationRules
             'defect_notes' => ['nullable', 'string', 'max:2000'],
             'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:8192'],
             'model' => [$requiresModel ? 'required' : 'nullable', 'file', 'extensions:glb,gltf', new GltfModel],
+            'thumbnail' => ['nullable', 'image', 'mimes:webp,png,jpeg', 'max:4096'],
+            'publish' => ['sometimes', 'boolean'],
         ];
     }
 

@@ -38,6 +38,7 @@ class ProductResource extends JsonResource
             'is_sample' => $this->is_sample,
             'photo_url' => $this->photoUrl(),
             'model_url' => $this->model_path === null ? null : app(PublicMedia::class)->url($this->model_path),
+            'thumbnail_url' => $this->thumbnail_path === null ? null : app(PublicMedia::class)->url($this->thumbnail_path),
             'model_format' => $this->model_path === null ? null : pathinfo($this->model_path, PATHINFO_EXTENSION),
             'provider_name' => $this->whenLoaded('provider', fn () => $this->sampleBrand($this->provider->name)),
             'placements_count' => $this->whenCounted('projectItems'),

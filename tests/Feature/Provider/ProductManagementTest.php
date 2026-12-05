@@ -158,6 +158,45 @@ class ProductManagementTest extends TestCase
         $this->assertSame($model, $product->model_path);
     }
 
+    public function test_a_new_product_can_be_saved_and_published_at_once(): void
+    {
+        $provider = User::factory()->provider()->create();
+
+        $this->actingAs($provider)
+            ->post(route('provider.products.store'), [
+                ...$this->validDetails(),
+                'model' => $this->glbUpload(),
+                'publish' => '1',
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(ProductStatus::Published, Product::sole()->status);
+    }
+
+    public function test_saving_a_draft_can_publish_it(): void
+    {
+        $product = Product::factory()->create();
+
+        $this->actingAs($product->provider)
+            ->put(route('provider.products.update', $product), [...$this->validDetails(), 'publish' => '1'])
+            ->assertRedirect(route('provider.products.edit', $product));
+
+        $this->assertSame(ProductStatus::Published, $product->refresh()->status);
+    }
+
+    public function test_saving_and_publishing_without_a_model_changes_nothing(): void
+    {
+        $product = Product::factory()->withoutModel()->create();
+
+        $this->actingAs($product->provider)
+            ->put(route('provider.products.update', $product), [...$this->validDetails(), 'publish' => '1'])
+            ->assertSessionHasErrors('publish');
+
+        $product->refresh();
+        $this->assertSame(ProductStatus::Draft, $product->status);
+        $this->assertNotSame('Oak sideboard', $product->name);
+    }
+
     public function test_replacing_the_model_removes_the_old_file(): void
     {
         $product = Product::factory()->create();
@@ -171,6 +210,66 @@ class ProductManagementTest extends TestCase
         $this->assertStringEndsWith('.gltf', $product->model_path);
         Storage::disk('public')->assertExists($product->model_path);
         Storage::disk('public')->assertMissing($oldModel);
+    }
+
+    public function test_the_model_picture_is_saved_and_shown_in_listings(): void
+    {
+        $provider = User::factory()->provider()->create();
+
+        $this->actingAs($provider)->post(route('provider.products.store'), [
+            ...$this->validDetails(),
+            'model' => $this->glbUpload(),
+            'thumbnail' => UploadedFile::fake()->image('thumbnail.png', 480, 384),
+        ])->assertSessionHasNoErrors();
+
+        $product = Product::sole();
+        Storage::disk('public')->assertExists($product->thumbnail_path);
+
+        $this->actingAs($provider)
+            ->get(route('provider.products.index'))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('products.0.thumbnail_url', Storage::disk('public')->url($product->thumbnail_path)));
+    }
+
+    public function test_a_new_picture_replaces_the_old_one(): void
+    {
+        $product = Product::factory()->create(['thumbnail_path' => 'products/old-thumbnail.png']);
+        Storage::disk('public')->put('products/old-thumbnail.png', 'old');
+
+        $this->actingAs($product->provider)->put(route('provider.products.update', $product), [
+            ...$this->validDetails(),
+            'thumbnail' => UploadedFile::fake()->image('thumbnail.webp'),
+        ])->assertSessionHasNoErrors();
+
+        $product->refresh();
+        Storage::disk('public')->assertExists($product->thumbnail_path);
+        Storage::disk('public')->assertMissing('products/old-thumbnail.png');
+    }
+
+    public function test_replacing_the_model_drops_the_outdated_picture(): void
+    {
+        $product = Product::factory()->create(['thumbnail_path' => 'products/old-thumbnail.png']);
+        Storage::disk('public')->put('products/old-thumbnail.png', 'old');
+
+        $this->actingAs($product->provider)
+            ->put(route('provider.products.update', $product), [...$this->validDetails(), 'model' => $this->gltfUpload()]);
+
+        $this->assertNull($product->refresh()->thumbnail_path);
+        Storage::disk('public')->assertMissing('products/old-thumbnail.png');
+    }
+
+    public function test_a_picture_that_is_not_an_image_is_rejected(): void
+    {
+        $product = Product::factory()->create();
+
+        $this->actingAs($product->provider)
+            ->put(route('provider.products.update', $product), [
+                ...$this->validDetails(),
+                'thumbnail' => UploadedFile::fake()->create('thumbnail.pdf', 10, 'application/pdf'),
+            ])
+            ->assertSessionHasErrors('thumbnail');
+
+        $this->assertNull($product->refresh()->thumbnail_path);
     }
 
     public function test_providers_can_delete_a_product_and_its_files(): void

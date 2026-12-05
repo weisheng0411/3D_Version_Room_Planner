@@ -1,12 +1,12 @@
-import { Head, Link } from '@inertiajs/react';
-import { ArrowLeft, Trash2 } from 'lucide-react';
+import { Head } from '@inertiajs/react';
+import { Trash2 } from 'lucide-react';
 import { deleteProduct } from '@/components/provider/delete-product';
+import ListingBreadcrumb from '@/components/provider/listing-breadcrumb';
 import ProductForm from '@/components/provider/product-form';
 import PublishPanel from '@/components/provider/publish-panel';
-import { Eyebrow, display } from '@/components/site/site-text';
+import { display } from '@/components/site/site-text';
 import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/utils';
-import { index } from '@/routes/provider/products';
 import type { Option, Product } from '@/types';
 
 type Props = {
@@ -31,17 +31,10 @@ export default function EditProduct({
             <Head title={product.name} />
             <div className="grid gap-10">
                 <header className="grid gap-8 border-b border-hairline pb-8 lg:grid-cols-12">
-                    <div className="grid content-start gap-4 lg:col-span-8">
-                        <Link
-                            href={index()}
-                            className="inline-flex w-fit items-center gap-2 text-sm text-umber hover:text-espresso"
-                        >
-                            <ArrowLeft className="size-4" aria-hidden="true" />
-                            My products
-                        </Link>
-                        <Eyebrow className="text-umber">
-                            {product.category_label} · {product.condition_label}
-                        </Eyebrow>
+                    <div className="grid content-start gap-5 lg:col-span-8">
+                        <ListingBreadcrumb
+                            current={`${product.category_label} · ${product.condition_label}`}
+                        />
                         <h1 className={cn(display, 'text-5xl lg:text-6xl')}>
                             {product.name}
                         </h1>

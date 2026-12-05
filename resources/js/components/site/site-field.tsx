@@ -39,6 +39,8 @@ type FieldProps = Omit<ComponentProps<'input'>, 'id'> & {
     error?: string;
     /** Sits at the right of the label row, e.g. a "Forgot password?" link. */
     aside?: ReactNode;
+    /** A short unit inside the box, before the value, e.g. "RM". */
+    prefix?: string;
 };
 
 function FieldShell({
@@ -72,18 +74,39 @@ export function TextField({
     label,
     error,
     aside,
+    prefix,
     className,
     ...props
 }: FieldProps) {
+    const input = (
+        <input
+            {...props}
+            id={id}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? `${id}-error` : undefined}
+            className={cn(
+                inputClasses(Boolean(error)),
+                prefix && 'pl-13',
+                className,
+            )}
+        />
+    );
+
     return (
         <FieldShell id={id} label={label} error={error} aside={aside}>
-            <input
-                {...props}
-                id={id}
-                aria-invalid={error ? true : undefined}
-                aria-describedby={error ? `${id}-error` : undefined}
-                className={cn(inputClasses(Boolean(error)), className)}
-            />
+            {prefix ? (
+                <div className="relative">
+                    <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-y-0 left-4 flex items-center font-mono text-xs tracking-[0.08em] text-umber"
+                    >
+                        {prefix}
+                    </span>
+                    {input}
+                </div>
+            ) : (
+                input
+            )}
         </FieldShell>
     );
 }

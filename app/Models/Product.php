@@ -33,6 +33,7 @@ use Illuminate\Support\Str;
  * @property string|null $defect_notes
  * @property string|null $photo_path
  * @property string|null $model_path
+ * @property string|null $thumbnail_path
  * @property ProductStatus $status
  * @property bool $is_sample
  * @property Carbon|null $created_at
@@ -132,6 +133,8 @@ class Product extends Model
         if ($previous !== null) {
             app(PublicMedia::class)->delete($previous);
         }
+
+        $this->replaceThumbnail(null);
     }
 
     public function photoUrl(): ?string
@@ -158,6 +161,28 @@ class Product extends Model
         $previous = $this->photo_path;
         $path = $media->putFileAs($this->filesDirectory().'/photos', $photo, Str::uuid().'.'.$photo->extension());
         $this->forceFill(['photo_path' => $path])->save();
+
+        if ($previous !== null) {
+            $media->delete($previous);
+        }
+    }
+
+    /**
+     * Store the still picture of the model, or drop it when there is none
+     * (a replaced model makes the old picture wrong).
+     */
+    public function replaceThumbnail(?UploadedFile $thumbnail): void
+    {
+        $media = app(PublicMedia::class);
+        $previous = $this->thumbnail_path;
+
+        $this->forceFill([
+            'thumbnail_path' => $thumbnail === null ? null : $media->putFileAs(
+                $this->filesDirectory(),
+                $thumbnail,
+                'thumbnail-'.Str::uuid().'.'.strtolower($thumbnail->extension()),
+            ),
+        ])->save();
 
         if ($previous !== null) {
             $media->delete($previous);

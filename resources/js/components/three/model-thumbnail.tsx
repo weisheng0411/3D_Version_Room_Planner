@@ -9,10 +9,21 @@ type Props = {
     size: Dimensions;
     alt: string;
     className?: string;
+    /** A saved still of the model. When given, the model is not drawn at all. */
+    imageUrl?: string | null;
 };
 
-/** A still render of the product's own 3D model, made in the browser. */
-export default function ModelThumbnail({ url, size, alt, className }: Props) {
+/**
+ * A still of the product's own 3D model: the saved picture when there is
+ * one, otherwise a render made in the browser.
+ */
+export default function ModelThumbnail({
+    url,
+    size,
+    alt,
+    className,
+    imageUrl,
+}: Props) {
     const [state, setState] = useState<{
         for: string | null;
         image: string | null;
@@ -20,7 +31,7 @@ export default function ModelThumbnail({ url, size, alt, className }: Props) {
     }>({ for: null, image: null, failed: false });
 
     useEffect(() => {
-        if (!url) {
+        if (!url || imageUrl) {
             return;
         }
 
@@ -40,10 +51,10 @@ export default function ModelThumbnail({ url, size, alt, className }: Props) {
         return () => {
             isCurrent = false;
         };
-    }, [url, size.length, size.width, size.height]);
+    }, [url, imageUrl, size.length, size.width, size.height]);
 
-    const image = state.for === url ? state.image : null;
-    const failed = state.for === url && state.failed;
+    const image = imageUrl ?? (state.for === url ? state.image : null);
+    const failed = !imageUrl && state.for === url && state.failed;
 
     return (
         <div

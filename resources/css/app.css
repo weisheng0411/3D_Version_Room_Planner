@@ -264,3 +264,29 @@
     --radius-md: 0.3rem;
     --radius-sm: 0.25rem;
 }
+
+/*
+ * A form section the provider jumped to from the step guide: a terracotta
+ * outline that pulses twice, then settles while the section stays chosen.
+ */
+[data-spotlight] {
+    border-radius: 6px;
+    outline: 2px solid var(--color-brand);
+    outline-offset: 10px;
+    animation: spotlight 1.2s ease-out 2;
+}
+
+@keyframes spotlight {
+    0% {
+        box-shadow: 0 0 0 0 rgb(180 83 42 / 0.35);
+    }
+    100% {
+        box-shadow: 0 0 0 18px rgb(180 83 42 / 0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    [data-spotlight] {
+        animation: none;
+    }
+}

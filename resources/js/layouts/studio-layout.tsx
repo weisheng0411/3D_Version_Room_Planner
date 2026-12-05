@@ -2,6 +2,7 @@ import { Link, router, usePage } from '@inertiajs/react';
 import { LogOut, Menu, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
+import GuideStrip from '@/components/provider/guide-strip';
 import { Wordmark } from '@/components/site/site-nav';
 import { cn } from '@/lib/utils';
 import { logout, marketplace } from '@/routes';
@@ -210,6 +211,9 @@ export default function StudioLayout({ children }: { children: ReactNode }) {
                     </ul>
                 </div>
             </header>
+            {page.props.providerGuide && path !== providerDashboard().url && (
+                <GuideStrip steps={page.props.providerGuide} path={path} />
+            )}
             <main className="mx-auto max-w-[90rem] px-5 py-10 sm:px-10 lg:py-14">
                 {children}
             </main>

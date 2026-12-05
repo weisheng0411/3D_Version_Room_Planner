@@ -1,4 +1,5 @@
 import type { Auth } from '@/types/auth';
+import type { GuideStep } from '@/types/guide';
 
 declare module 'react' {
     interface InputHTMLAttributes<T> {
@@ -12,6 +13,8 @@ declare module '@inertiajs/core' {
             name: string;
             auth: Auth;
             sidebarOpen: boolean;
+            /** Getting-started steps, for providers only. */
+            providerGuide: GuideStep[] | null;
             [key: string]: unknown;
         };
     }

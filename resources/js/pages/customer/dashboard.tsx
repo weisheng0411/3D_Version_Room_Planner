@@ -5,6 +5,7 @@ import { SiteLink } from '@/components/site/site-button';
 import { Eyebrow, display } from '@/components/site/site-text';
 import EmptyState from '@/components/studio/empty-state';
 import ProjectCard from '@/components/studio/project-card';
+import { greeting } from '@/lib/greeting';
 import { cn } from '@/lib/utils';
 import { create, index } from '@/routes/customer/projects';
 import type { DesignProject } from '@/types';
@@ -13,16 +14,6 @@ type Props = {
     projectCount: number;
     recentProjects: DesignProject[];
 };
-
-function greeting(): string {
-    const hour = new Date().getHours();
-
-    return hour < 12
-        ? 'Good morning'
-        : hour < 18
-          ? 'Good afternoon'
-          : 'Good evening';
-}
 
 export default function CustomerDashboard({
     projectCount,
