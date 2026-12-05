@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Customer;
 
+use App\Enums\DesignBudget;
 use App\Enums\RoomSource;
 use App\Models\DesignProject;
 use App\Rules\GltfModel;
@@ -36,6 +37,7 @@ class StoreDesignProjectRequest extends FormRequest
                 'nullable', 'file', 'extensions:glb,gltf', new GltfModel,
             ],
             'budget' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999'],
+            'budget_range' => ['nullable', Rule::enum(DesignBudget::class)],
         ];
     }
 

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Customer;
 
+use App\Enums\DesignBudget;
 use App\Enums\RoomSource;
 use App\Models\DesignProject;
 use App\Models\Product;
@@ -35,6 +36,7 @@ class DesignProjectTest extends TestCase
             'room_length_m' => '4.8',
             'room_width_m' => '3.6',
             'room_height_m' => '2.7',
+            'budget_range' => '3000_5000',
         ]);
 
         $project = DesignProject::sole();
@@ -43,6 +45,7 @@ class DesignProjectTest extends TestCase
         $this->assertSame(RoomSource::Dimensions, $project->room_source);
         $this->assertSame(4.8, $project->room_length_m);
         $this->assertNull($project->budget);
+        $this->assertSame(DesignBudget::ThreeToFiveThousand, $project->budget_range);
         $this->assertNull($project->room_model_path);
     }
 
@@ -155,6 +158,7 @@ class DesignProjectTest extends TestCase
         $this->actingAs($stranger)->delete(route('customer.projects.destroy', $project))->assertForbidden();
         $this->actingAs($stranger)->post(route('customer.projects.duplicate', $project))->assertForbidden();
         $this->actingAs($stranger)->put(route('customer.projects.layout.update', $project), ['items' => [], 'conflict_count' => 0])->assertForbidden();
+        $this->actingAs($stranger)->put(route('customer.projects.budget.update', $project), ['budget_range' => 'no_limit'])->assertForbidden();
 
         $this->assertModelExists($project);
         $this->assertSame('Theirs', $project->fresh()->name);
@@ -170,6 +174,36 @@ class DesignProjectTest extends TestCase
             ->assertSessionHasNoErrors();
 
         $this->assertSame('Guest bedroom', $project->fresh()->name);
+    }
+
+    public function test_customers_can_pick_a_budget_range_in_the_editor(): void
+    {
+        $project = DesignProject::factory()->create();
+
+        $this->actingAs($project->customer)
+            ->from(route('customer.projects.show', $project))
+            ->put(route('customer.projects.budget.update', $project), ['budget_range' => '1000_3000'])
+            ->assertRedirect(route('customer.projects.show', $project));
+
+        $this->assertSame(DesignBudget::OneToThreeThousand, $project->fresh()->budget_range);
+
+        $this->actingAs($project->customer)
+            ->get(route('customer.projects.show', $project))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('project.budget_range', '1000_3000')
+                ->where('project.budget_range_label', 'RM1,000–RM3,000')
+                ->where('project.budget_limit', 3000));
+    }
+
+    public function test_only_the_offered_budget_ranges_are_accepted(): void
+    {
+        $project = DesignProject::factory()->create();
+
+        $this->actingAs($project->customer)
+            ->put(route('customer.projects.budget.update', $project), ['budget_range' => '2500'])
+            ->assertSessionHasErrors('budget_range');
+
+        $this->assertNull($project->fresh()->budget_range);
     }
 
     public function test_duplicating_copies_the_room_and_pieces_independently(): void

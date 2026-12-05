@@ -1,7 +1,6 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import {
     ArrowLeft,
-    Camera,
     DoorOpen,
     Plus,
     Sparkles,
@@ -9,8 +8,6 @@ import {
     Trash2,
 } from 'lucide-react';
 import type { FormEvent } from 'react';
-import { useEffect, useState } from 'react';
-import FileDrop from '@/components/provider/file-drop';
 import { SiteButton } from '@/components/site/site-button';
 import {
     FieldError,
@@ -21,8 +18,8 @@ import { display } from '@/components/site/site-text';
 import PageHeader from '@/components/studio/page-header';
 import RoomPreview from '@/components/studio/room-preview';
 import { cn } from '@/lib/utils';
-import { index as projectsIndex } from '@/routes/customer/projects';
-import { analyse, create, store } from '@/routes/customer/projects/from-photo';
+import { create as createProject } from '@/routes/customer/projects';
+import { store } from '@/routes/customer/projects/from-photo';
 import type { RoomOpening, RoomStyle } from '@/types';
 
 type Draft = {
@@ -40,7 +37,7 @@ type Draft = {
 };
 
 type Props = {
-    draft: Draft | null;
+    draft: Draft;
     floors: { value: RoomStyle['floor']; label: string }[];
 };
 
@@ -52,8 +49,9 @@ const walls: { value: RoomOpening['wall']; label: string }[] = [
 ];
 
 /**
- * Build a room from a photo: upload it, let the AI read the room, then
- * check the size, colours, windows and doors against a live 3D preview.
+ * The second step of building a room from a photo: the photo was uploaded
+ * on the New Design Project page and read by the AI; here the customer
+ * checks the size, colours, windows and doors against a live 3D preview.
  */
 export default function RoomFromPhoto({ draft, floors }: Props) {
     return (
@@ -63,133 +61,22 @@ export default function RoomFromPhoto({ draft, floors }: Props) {
                 <PageHeader
                     eyebrow="Room planner"
                     title="Room from photo"
-                    description={
-                        draft
-                            ? 'Check what the AI read from your photo. Correct anything that is off; the preview updates as you go.'
-                            : 'Upload a photo of your room. The AI reads its size, wall colour, floor, windows and doors, and you check them before the room is built.'
-                    }
+                    description="Check what the AI read from your photo. Correct anything that is off; the preview updates as you go."
                     before={
                         <Link
-                            href={draft ? create() : projectsIndex()}
+                            href={createProject({
+                                query: { source: 'photo' },
+                            })}
                             className="inline-flex items-center gap-1.5 text-sm text-umber hover:text-espresso"
                         >
                             <ArrowLeft className="size-4" aria-hidden="true" />
-                            {draft
-                                ? 'Use a different photo'
-                                : 'My Design Projects'}
+                            Use a different photo
                         </Link>
                     }
                 />
-                {draft ? (
-                    <ReviewStep key={draft.id} draft={draft} floors={floors} />
-                ) : (
-                    <UploadStep />
-                )}
+                <ReviewStep key={draft.id} draft={draft} floors={floors} />
             </div>
         </>
-    );
-}
-
-function UploadStep() {
-    const form = useForm<{ name: string; photo: File | null }>({
-        name: '',
-        photo: null,
-    });
-    const [preview, setPreview] = useState<string | null>(null);
-
-    useEffect(
-        () => () => {
-            if (preview) {
-                URL.revokeObjectURL(preview);
-            }
-        },
-        [preview],
-    );
-
-    function choose(files: File[]) {
-        const photo = files[0];
-
-        if (photo) {
-            form.setData('photo', photo);
-            setPreview(URL.createObjectURL(photo));
-        }
-    }
-
-    function submit(event: FormEvent) {
-        event.preventDefault();
-        form.post(analyse.url());
-    }
-
-    return (
-        <form
-            onSubmit={submit}
-            noValidate
-            className="grid gap-8 lg:grid-cols-12"
-        >
-            <div className="grid content-start gap-4 lg:col-span-7">
-                <FileDrop
-                    label={
-                        form.data.photo
-                            ? 'Choose a different photo'
-                            : 'Drop a photo of your room, or browse'
-                    }
-                    hint="JPG, PNG or WebP · up to 10 MB"
-                    accept="image/jpeg,image/png,image/webp"
-                    disabled={form.processing}
-                    error={form.errors.photo}
-                    onFiles={choose}
-                >
-                    {preview && (
-                        <img
-                            src={preview}
-                            alt="Your room photo"
-                            className="max-h-80 w-full rounded-[6px] object-contain"
-                        />
-                    )}
-                </FileDrop>
-            </div>
-
-            <div className="grid content-start gap-6 lg:col-span-5">
-                <TextField
-                    id="name"
-                    label="Project name"
-                    value={form.data.name}
-                    onChange={(event) =>
-                        form.setData('name', event.target.value)
-                    }
-                    error={form.errors.name}
-                    placeholder="My bedroom"
-                    required
-                />
-                <SiteButton
-                    type="submit"
-                    scale="lg"
-                    className="w-fit"
-                    isLoading={form.processing}
-                    loadingLabel="Reading your photo…"
-                    disabled={!form.data.photo || !form.data.name}
-                >
-                    <Sparkles className="size-5" aria-hidden="true" />
-                    Read my photo
-                </SiteButton>
-                <div className="grid gap-2 rounded-[6px] border border-hairline bg-paper p-5 text-sm text-umber">
-                    <p className="flex items-center gap-2 font-medium text-espresso">
-                        <Camera className="size-4" aria-hidden="true" />
-                        For the best result
-                    </p>
-                    <ul className="grid gap-1">
-                        <li>
-                            • Stand in a doorway or corner, facing the far wall.
-                        </li>
-                        <li>
-                            • Show the floor, both side walls and the ceiling
-                            line.
-                        </li>
-                        <li>• Use daylight, so wall colours come out true.</li>
-                    </ul>
-                </div>
-            </div>
-        </form>
     );
 }
 

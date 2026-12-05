@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Customer;
 
+use App\Enums\DesignBudget;
 use App\Enums\FloorFinish;
 use App\Enums\RoomSource;
 use App\Exceptions\AiServiceException;
@@ -16,6 +17,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -30,17 +32,23 @@ class RoomFromPhotoController extends Controller
     private const DRAFT_HOURS = 6;
 
     /**
-     * The upload step, or the review step once a photo has been read.
+     * The review step once a photo has been read. The photo itself is
+     * uploaded from the New Design Project page, so without a draft (or
+     * once it expired) the customer goes back there.
      */
-    public function create(Request $request): Response
+    public function create(Request $request): Response|RedirectResponse
     {
         Gate::authorize('create', DesignProject::class);
 
         $draftId = $request->string('draft')->toString();
         $draft = $draftId === '' ? null : $this->draft($request, $draftId);
 
+        if ($draft === null) {
+            return to_route('customer.projects.create', ['source' => 'photo']);
+        }
+
         return Inertia::render('customer/projects/from-photo', [
-            'draft' => $draft === null ? null : [
+            'draft' => [
                 'id' => $draftId,
                 'name' => $draft['name'],
                 'photo_url' => app(PublicMedia::class)->url($draft['photo_path']),
@@ -63,6 +71,7 @@ class RoomFromPhotoController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'photo' => ['required', 'file', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+            'budget_range' => ['nullable', Rule::enum(DesignBudget::class)],
         ]);
 
         $photo = $request->file('photo');
@@ -87,6 +96,7 @@ class RoomFromPhotoController extends Controller
         Cache::put($this->draftKey($draftId), [
             'customer_id' => $request->user()->id,
             'name' => $validated['name'],
+            'budget_range' => $validated['budget_range'] ?? null,
             'photo_path' => $photoPath,
             'analysis' => $analysis,
         ], now()->addHours(self::DRAFT_HOURS));
@@ -114,6 +124,7 @@ class RoomFromPhotoController extends Controller
                 'room_width_m' => $request->validated('room_width_m'),
                 'room_height_m' => $request->validated('room_height_m'),
                 'room_style' => $request->style(),
+                'budget_range' => $draft['budget_range'] ?? null,
             ]);
             $project->keepRoomPhoto($draft['photo_path']);
 
@@ -129,7 +140,7 @@ class RoomFromPhotoController extends Controller
     /**
      * A draft this customer made that has not expired.
      *
-     * @return array{customer_id: int, name: string, photo_path: string, analysis: array<string, mixed>}|null
+     * @return array{customer_id: int, name: string, budget_range?: ?string, photo_path: string, analysis: array<string, mixed>}|null
      */
     private function draft(Request $request, string $draftId): ?array
     {

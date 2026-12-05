@@ -8,7 +8,7 @@ import {
     TriangleAlert,
 } from 'lucide-react';
 import type { FormEvent } from 'react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { SiteButton } from '@/components/site/site-button';
 import { FieldError } from '@/components/site/site-field';
 import { display } from '@/components/site/site-text';
@@ -85,6 +85,8 @@ type Props = {
     /** What is in the room right now; the AI keeps these where they are. */
     pieces: PieceState[];
     choices: DesignChoices;
+    /** The project's budget range, used until the customer picks another here. */
+    budget: string | null;
     onApply: (items: SuggestedItem[]) => void;
 };
 
@@ -109,15 +111,22 @@ export default function AiDesignDialog({
     roomSize,
     pieces,
     choices,
+    budget,
     onApply,
 }: Props) {
     const http = useHttp<Preferences, Suggestions>({
         style: '',
         colours: [NO_COLOUR_PREFERENCE],
         condition: 'any',
-        budget: 'no_limit',
+        budget: budget ?? 'no_limit',
     });
     const [suggestions, setSuggestions] = useState<Suggestions | null>(null);
+
+    // Follow the budget picked in the editor; it can still be changed here.
+    useEffect(() => {
+        http.setData('budget', budget ?? 'no_limit');
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [budget]);
     // AI failures come back as a validation error on a field the form does not have.
     const generationError = (http.errors as Record<string, string | undefined>)
         .generation;
@@ -367,7 +376,7 @@ function OptionCard({
     const { cost } = option;
 
     return (
-        <article className="grid h-full content-start gap-4 rounded-[6px] border border-hairline bg-paper p-5">
+        <article className="flex h-full flex-col gap-4 rounded-[6px] border border-hairline bg-paper p-5">
             <div className="grid gap-1.5">
                 <h3 className={cn(display, 'text-2xl leading-tight')}>
                     {option.title}
@@ -416,25 +425,13 @@ function OptionCard({
             {option.items.length > 0 ? (
                 <ul className="grid gap-2.5 text-sm">
                     {option.items.map((item, index) => (
-                        <li key={index} className="grid gap-0.5">
-                            <div className="flex justify-between gap-3">
-                                <span className="font-medium">
-                                    {item.name}
-                                    {item.condition === 'second_hand' && (
-                                        <span className="ml-1.5 text-xs font-normal text-umber">
-                                            Second-hand
-                                        </span>
-                                    )}
-                                </span>
-                                <span className="shrink-0 tabular-nums">
-                                    {formatMoney(item.price)}
-                                </span>
-                            </div>
-                            {item.reason && (
-                                <p className="text-xs text-umber">
-                                    {item.reason}
-                                </p>
-                            )}
+                        <li key={index} className="flex justify-between gap-3">
+                            <span className="min-w-0 font-medium break-words">
+                                {item.name}
+                            </span>
+                            <span className="shrink-0 tabular-nums">
+                                {formatMoney(item.price)}
+                            </span>
                         </li>
                     ))}
                 </ul>

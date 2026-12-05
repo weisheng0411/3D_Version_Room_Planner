@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Customer\DashboardController as CustomerDashboardController;
+use App\Http\Controllers\Customer\DesignProjectBudgetController;
 use App\Http\Controllers\Customer\DesignProjectController;
 use App\Http\Controllers\Customer\ProjectDuplicateController;
 use App\Http\Controllers\Customer\ProjectItemController;
@@ -35,6 +36,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('projects/from-photo', [RoomFromPhotoController::class, 'store'])->name('projects.from-photo.store');
         Route::resource('projects', DesignProjectController::class)->except('edit');
         Route::post('projects/{project}/duplicate', ProjectDuplicateController::class)->name('projects.duplicate');
+        Route::put('projects/{project}/budget', [DesignProjectBudgetController::class, 'update'])->name('projects.budget.update');
         Route::put('projects/{project}/layout', [ProjectLayoutController::class, 'update'])->name('projects.layout.update');
         Route::post('projects/{project}/items', [ProjectItemController::class, 'store'])->name('projects.items.store');
         Route::post('projects/{project}/design-suggestions', RoomDesignSuggestionController::class)

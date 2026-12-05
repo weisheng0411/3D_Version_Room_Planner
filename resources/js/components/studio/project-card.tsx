@@ -52,7 +52,8 @@ export function ProjectPicture({ project }: { project: DesignProject }) {
 
 export default function ProjectCard({ project }: { project: DesignProject }) {
     const isOver =
-        project.budget !== null && project.total_price > project.budget;
+        project.budget_limit !== null &&
+        project.total_price > project.budget_limit;
 
     return (
         <article className="group relative grid overflow-hidden rounded-[6px] border border-hairline bg-paper transition-shadow duration-300 hover:shadow-[0_18px_40px_-24px_rgb(43_33_27/0.45)]">
@@ -93,10 +94,10 @@ export default function ProjectCard({ project }: { project: DesignProject }) {
                             }
                         >
                             {formatMoney(project.total_price)}
-                            {project.budget !== null && (
+                            {project.budget_range_label && (
                                 <span className="font-normal text-umber">
                                     {' '}
-                                    / {formatMoney(project.budget)}
+                                    / {project.budget_range_label}
                                 </span>
                             )}
                         </dd>

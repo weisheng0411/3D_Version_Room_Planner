@@ -111,7 +111,7 @@ class RoomDesignSuggestionTest extends TestCase
     public function test_a_plan_over_budget_drops_optional_pieces_from_the_end_and_duplicates_are_removed(): void
     {
         Http::preventStrayRequests();
-        $project = DesignProject::factory()->withBudget(1000)->create();
+        $project = DesignProject::factory()->create();
         $sofa = Product::factory()->published()->sized(2.0, 0.9, 0.8)->create(['price' => 700, 'category' => ProductCategory::Sofa]);
         $table = Product::factory()->published()->sized(1.0, 0.5, 0.4)->create(['price' => 250, 'category' => ProductCategory::Table]);
         $rug = Product::factory()->published()->sized(2.0, 1.4, 0.01)->create(['price' => 200, 'category' => ProductCategory::Rug]);
@@ -132,7 +132,7 @@ class RoomDesignSuggestionTest extends TestCase
         ]);
 
         $this->actingAs($project->customer)
-            ->postJson(route('customer.projects.design-suggestions', $project), $this->payload())
+            ->postJson(route('customer.projects.design-suggestions', $project), $this->payload(['budget' => 'under_1000']))
             ->assertOk()
             ->assertJsonCount(1, 'options')
             ->assertJsonPath('options.0.title', 'Budget saver')
@@ -143,7 +143,7 @@ class RoomDesignSuggestionTest extends TestCase
     public function test_trimming_never_leaves_a_desk_without_its_chair(): void
     {
         Http::preventStrayRequests();
-        $project = DesignProject::factory()->withBudget(1000)->create();
+        $project = DesignProject::factory()->create();
         $sofa = Product::factory()->published()->sized(2.0, 0.9, 0.8)->create(['price' => 700, 'category' => ProductCategory::Sofa]);
         $desk = Product::factory()->published()->sized(1.2, 0.6, 0.75)->create(['price' => 250, 'category' => ProductCategory::Desk]);
         $chair = Product::factory()->published()->sized(0.5, 0.5, 0.9)->create(['price' => 100, 'category' => ProductCategory::Chair]);
@@ -211,38 +211,6 @@ class RoomDesignSuggestionTest extends TestCase
                 && $sent['room']['wall_colour'] === '#ffffff'
                 && $sent['room']['floor'] === 'Tiles';
         });
-    }
-
-    public function test_a_picked_piece_over_budget_is_kept_and_flagged_whatever_the_ai_says(): void
-    {
-        Http::preventStrayRequests();
-        $project = DesignProject::factory()->withBudget(500)->create();
-        $desk = Product::factory()->published()->sized(1.2, 0.6, 0.75)->create(['price' => 790.5]);
-        $lamp = Product::factory()->published()->sized(0.4, 0.4, 1.6)->create(['price' => 100]);
-        $this->fakeGemini([
-            'options' => [[
-                'title' => 'Study',
-                'concept' => 'Well within your budget.',
-                'zones' => [],
-                'tips' => [],
-                'items' => [
-                    ['product_id' => $desk->id, 'spot' => 'back_wall', 'reason' => ''],
-                    ['product_id' => $lamp->id, 'spot' => 'corner', 'reason' => ''],
-                ],
-            ]],
-            'missing_information' => [],
-        ]);
-
-        $this->actingAs($project->customer)
-            ->postJson(route('customer.projects.design-suggestions', $project), $this->payload(['required_products' => [$desk->id]]))
-            ->assertOk()
-            ->assertJsonCount(1, 'options.0.items')
-            ->assertJsonPath('options.0.cost.is_over_budget', true)
-            ->assertJsonPath('options.0.cost.remaining', -290.5)
-            ->assertJsonPath('options.0.warnings', [
-                "Left out {$lamp->name} to stay within your budget.",
-                'Over your budget by RM 290.50, using the listed prices.',
-            ]);
     }
 
     public function test_a_condition_preference_limits_the_catalogue(): void

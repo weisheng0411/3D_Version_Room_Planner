@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Customer;
 
+use App\Enums\DesignBudget;
 use App\Enums\RoomSource;
 use App\Models\DesignProject;
 use App\Models\User;
@@ -101,6 +102,7 @@ class RoomFromPhotoTest extends TestCase
         $response->assertRedirect(route('customer.projects.show', $project));
         $this->assertSame($customer->id, $project->customer_id);
         $this->assertSame(RoomSource::Photo, $project->room_source);
+        $this->assertSame(DesignBudget::OneToThreeThousand, $project->budget_range);
         $this->assertSame([4.2, 3.8, 2.7], [$project->room_length_m, $project->room_width_m, $project->room_height_m]);
         $this->assertEquals([
             'wall_colour' => '#aabbcc',
@@ -116,7 +118,7 @@ class RoomFromPhotoTest extends TestCase
 
         $this->actingAs($customer)
             ->get(route('customer.projects.from-photo.create', ['draft' => $draftId]))
-            ->assertInertia(fn (AssertableInertia $page) => $page->where('draft', null));
+            ->assertRedirect(route('customer.projects.create', ['source' => 'photo']));
     }
 
     public function test_customers_cannot_build_a_room_from_someone_elses_photo(): void
@@ -180,6 +182,7 @@ class RoomFromPhotoTest extends TestCase
         return [
             'name' => 'Bedroom',
             'photo' => UploadedFile::fake()->image('room.jpg', 640, 480),
+            'budget_range' => '1000_3000',
         ];
     }
 

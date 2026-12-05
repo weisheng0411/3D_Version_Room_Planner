@@ -39,7 +39,9 @@ class DesignProjectController extends Controller
     {
         Gate::authorize('create', DesignProject::class);
 
-        return Inertia::render('customer/projects/create');
+        return Inertia::render('customer/projects/create', [
+            'budgets' => $this->choices(DesignBudget::cases()),
+        ]);
     }
 
     public function store(StoreDesignProjectRequest $request): RedirectResponse
@@ -48,7 +50,7 @@ class DesignProjectController extends Controller
 
         $project = $request->user()->designProjects()->create(
             $isUpload
-                ? $request->safe()->only(['name', 'room_source', 'budget'])
+                ? $request->safe()->only(['name', 'room_source', 'budget', 'budget_range'])
                 : $request->safe()->except('room_model'),
         );
 
