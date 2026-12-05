@@ -11,6 +11,7 @@ use App\Http\Controllers\Customer\RoomFromPhotoController;
 use App\Http\Controllers\Customer\RoomPlannerController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\MarketplaceController;
+use App\Http\Controllers\PrivateMediaController;
 use App\Http\Controllers\Provider\DashboardController as ProviderDashboardController;
 use App\Http\Controllers\Provider\ProductController;
 use App\Http\Controllers\Provider\ProductPublicationController;
@@ -23,6 +24,8 @@ Route::inertia('/', 'welcome')->name('home');
 Route::inertia('budget-preview', 'budget/preview')->name('budget.preview');
 
 Route::middleware(['auth'])->group(function () {
+    Route::get('private-media/{path}', PrivateMediaController::class)->where('path', '.+')->name('private-media');
+
     Route::get('dashboard', DashboardController::class)->name('dashboard');
     Route::get('marketplace', MarketplaceController::class)->name('marketplace');
 

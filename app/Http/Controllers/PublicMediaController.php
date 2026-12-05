@@ -10,6 +10,8 @@ class PublicMediaController
     public function __invoke(string $path, PublicMedia $media): StreamedResponse
     {
         abort_unless(app()->isProduction(), 404);
+        // Customers' own room files are only served by PrivateMediaController.
+        abort_if(PublicMedia::isPrivate($path), 404);
 
         $type = match (strtolower(pathinfo($path, PATHINFO_EXTENSION))) {
             'glb' => 'model/gltf-binary',

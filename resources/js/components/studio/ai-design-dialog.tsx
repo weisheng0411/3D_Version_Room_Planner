@@ -87,6 +87,8 @@ type Props = {
     choices: DesignChoices;
     /** The project's budget range, used until the customer picks another here. */
     budget: string | null;
+    /** Keeps the project's budget the same as the one picked here. */
+    onBudgetChange: (budget: string) => void;
     onApply: (items: SuggestedItem[]) => void;
 };
 
@@ -112,6 +114,7 @@ export default function AiDesignDialog({
     pieces,
     choices,
     budget,
+    onBudgetChange,
     onApply,
 }: Props) {
     const http = useHttp<Preferences, Suggestions>({
@@ -261,12 +264,13 @@ export default function AiDesignDialog({
                             />
                             <ChoiceGroup
                                 label="Budget"
-                                hint="For the furniture the AI adds"
+                                hint="For the whole room, including furniture already in it"
                                 choices={choices.budgets}
                                 selected={[http.data.budget]}
-                                onToggle={(value) =>
-                                    http.setData('budget', value)
-                                }
+                                onToggle={(value) => {
+                                    http.setData('budget', value);
+                                    onBudgetChange(value);
+                                }}
                                 error={http.errors.budget}
                             />
                             <div className="flex flex-wrap items-center gap-4">
@@ -390,7 +394,7 @@ function OptionCard({
 
             <dl className="grid grid-cols-2 gap-3 rounded-[4px] bg-canvas p-3 text-sm">
                 <div>
-                    <dt className="text-umber">Estimated total</dt>
+                    <dt className="text-umber">Room total</dt>
                     <dd className="font-medium tabular-nums">
                         {formatMoney(cost.total)}
                     </dd>

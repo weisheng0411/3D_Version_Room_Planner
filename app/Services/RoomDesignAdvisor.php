@@ -36,21 +36,26 @@ class RoomDesignAdvisor
      */
     public function suggest(DesignProject $project, array $room, array $preferences, array $existingPieces): array
     {
-        $catalogue = $this->catalogue($preferences['condition'], $preferences['budget']);
+        $existing = $this->existingFootprints($existingPieces);
+        $existingTotal = round($existing->sum('price'), 2);
+        $allowance = $this->allowance($preferences['budget'], $existingTotal);
+
+        if ($allowance['max'] !== null && $allowance['max'] <= 0) {
+            throw new AiServiceException('The furniture already in this room uses your whole '.$preferences['budget']->label().' budget. Choose a higher budget, or remove some pieces first.');
+        }
+
+        $catalogue = $this->catalogue($preferences['condition'], $allowance['max']);
 
         if ($catalogue->isEmpty()) {
             throw new AiServiceException('No published furniture with a 3D model matches this condition and budget yet. Try another condition or a higher budget.');
         }
 
-        $existing = $this->existingFootprints($existingPieces);
-
         $answer = $this->gemini->generateJson(
             $this->systemInstruction(),
-            $this->prompt($project, $room, $preferences, $catalogue, $existing),
+            $this->prompt($project, $room, $preferences, $catalogue, $existing, $existingTotal, $allowance),
             $this->schema(),
         );
 
-        $existingTotal = round($existing->sum('price'), 2);
         $openingZones = $this->openingZones($project, $room);
 
         return [
@@ -69,18 +74,33 @@ class RoomDesignAdvisor
     }
 
     /**
+     * What is left of the budget for new furniture. The budget covers the
+     * whole room, the same as in the editor, so furniture already in the
+     * room uses part of it.
+     *
+     * @return array{min: ?float, max: ?float}
+     */
+    protected function allowance(DesignBudget $budget, float $existingTotal): array
+    {
+        return [
+            'min' => $budget->minimum() === null ? null : max(0.0, round($budget->minimum() - $existingTotal, 2)),
+            'max' => $budget->maximum() === null ? null : round($budget->maximum() - $existingTotal, 2),
+        ];
+    }
+
+    /**
      * Published products that can be placed in 3D, keyed by id, filtered
      * before the AI sees them: the chosen condition, and no single piece
-     * dearer than the whole budget.
+     * dearer than what is left of the budget.
      *
      * @return Collection<int, Product>
      */
-    protected function catalogue(string $condition, DesignBudget $budget): Collection
+    protected function catalogue(string $condition, ?float $maximumPrice): Collection
     {
         return Product::published()
             ->whereNotNull('model_path')
             ->when($condition !== 'any', fn ($query) => $query->where('condition', $condition))
-            ->when($budget->maximum() !== null, fn ($query) => $query->where('price', '<=', $budget->maximum()))
+            ->when($maximumPrice !== null, fn ($query) => $query->where('price', '<=', $maximumPrice))
             ->orderBy('category')
             ->get()
             ->keyBy('id');
@@ -152,7 +172,7 @@ class RoomDesignAdvisor
             ];
         }
 
-        [$chosen, $leftOut] = $this->fitBudget($chosen, $budget->maximum());
+        [$chosen, $leftOut] = $this->fitBudget($chosen, $budget->maximum() === null ? null : $budget->maximum() - $existingTotal);
 
         if ($leftOut !== []) {
             $warnings[] = 'Left out '.implode(', ', array_unique($leftOut)).' to stay within your budget.';
@@ -203,10 +223,10 @@ class RoomDesignAdvisor
         $newItemsTotal = round(collect($items)->sum('price'), 2);
         $total = round($existingTotal + $newItemsTotal, 2);
         $limit = $budget->maximum();
-        $isOverBudget = $limit !== null && $newItemsTotal > $limit;
+        $isOverBudget = $limit !== null && $total > $limit + 0.005;
 
         if ($isOverBudget) {
-            $warnings[] = 'The new furniture is over your '.$budget->label().' budget by RM '.number_format($newItemsTotal - $limit, 2).', using the listed prices.';
+            $warnings[] = 'The room comes to RM '.number_format($total, 2).', over your '.$budget->label().' budget by RM '.number_format($total - $limit, 2).', using the listed prices.';
         }
 
         return [
@@ -221,7 +241,7 @@ class RoomDesignAdvisor
                 'total' => $total,
                 'budget' => $limit,
                 'budget_label' => $budget->label(),
-                'remaining' => $limit === null ? null : round($limit - $newItemsTotal, 2),
+                'remaining' => $limit === null ? null : round($limit - $total, 2),
                 'is_over_budget' => $isOverBudget,
             ],
             'warnings' => array_values(array_unique($warnings)),
@@ -350,7 +370,7 @@ class RoomDesignAdvisor
         Rules:
         - Only use products from the catalogue in the request, by their product_id. Never invent products, prices, sizes, suppliers or links. The catalogue is already filtered to the customer's condition and budget.
         - Furniture already in the room is locked: it stays where it is and still counts as part of the room (for example an existing desk can get a chair).
-        - Respect the budget for new furniture: the sum of price_myr of the items you add must not exceed new_furniture_budget.max_myr when it is set, and should come close to new_furniture_budget.min_myr when that is set (the customer is happy to spend at least that much). Add up the prices before you answer. Never say an option is within budget unless that sum really is.
+        - Respect the budget for new furniture: the customer's budget covers the whole room, and new_furniture_budget.max_myr is what is left of it after the furniture already in the room. The sum of price_myr of the items you add must not exceed new_furniture_budget.max_myr when it is set, and should come close to new_furniture_budget.min_myr when that is set (the customer is happy to spend at least that much). Add up the prices before you answer. Never say an option is within budget unless that sum really is.
         - Do not overfill the room: compare the furniture's floor area with the room's and leave plenty of floor to walk on. Fewer, well-chosen pieces beat a crowded room.
         - Arrange like an interior designer, by purpose: start with what the room is for (a bed for a bedroom, a sofa for a living room, a desk and chair for a study, a table and chairs for a dining room), keep pieces that are used together together (desk and chair, sofa with coffee table and rug, bed with bedside tables), and spread big pieces over different walls. Never place furniture just to fill empty floor.
         - Match the style and colours using the product names, brands and descriptions. Prefer pieces whose words fit; when no colour is given, any colour is fine. If the catalogue lacks pieces that fit the style or colours, still give the closest options and say so in missing_information instead of guessing.
@@ -398,8 +418,9 @@ class RoomDesignAdvisor
      * @param  array{style: ?string, colours: array<int, string>, condition: string, budget: DesignBudget}  $preferences
      * @param  Collection<int, Product>  $catalogue
      * @param  Collection<int, array{product_id: int, name: string, category: string, price: float, x: float, z: float, rotation: float, length: float, width: float, half_x: float, half_z: float}>  $existing
+     * @param  array{min: ?float, max: ?float}  $allowance
      */
-    protected function prompt(DesignProject $project, array $room, array $preferences, Collection $catalogue, Collection $existing): string
+    protected function prompt(DesignProject $project, array $room, array $preferences, Collection $catalogue, Collection $existing, float $existingTotal, array $allowance): string
     {
         $request = [
             'room' => [
@@ -413,9 +434,10 @@ class RoomDesignAdvisor
                 'floor' => isset($project->room_style['floor']) ? FloorFinish::from($project->room_style['floor'])->label() : null,
             ],
             'new_furniture_budget' => [
-                'label' => $preferences['budget']->label(),
-                'min_myr' => $preferences['budget']->minimum(),
-                'max_myr' => $preferences['budget']->maximum(),
+                'whole_room_budget' => $preferences['budget']->label(),
+                'already_in_room_myr' => $existingTotal,
+                'min_myr' => $allowance['min'],
+                'max_myr' => $allowance['max'],
             ],
             'preferences' => [
                 'style' => $preferences['style'],

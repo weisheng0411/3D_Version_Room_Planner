@@ -88,7 +88,7 @@ class RoomDesignSuggestionTest extends TestCase
                 'total' => 980,
                 'budget' => 1000,
                 'budget_label' => 'Below RM1,000',
-                'remaining' => 620,
+                'remaining' => 20,
                 'is_over_budget' => false,
             ])
             ->assertJsonPath('options.0.warnings', [
@@ -138,6 +138,55 @@ class RoomDesignSuggestionTest extends TestCase
             ->assertJsonPath('options.0.title', 'Budget saver')
             ->assertJsonPath('options.0.cost.total', 950)
             ->assertJsonPath('options.0.warnings', []);
+    }
+
+    public function test_the_budget_covers_the_whole_room_so_furniture_already_there_uses_part_of_it(): void
+    {
+        Http::preventStrayRequests();
+        $project = DesignProject::factory()->create();
+        $sofa = Product::factory()->published()->sized(2.0, 0.9, 0.8)->create(['price' => 600, 'category' => ProductCategory::Sofa]);
+        $table = Product::factory()->published()->sized(1.0, 0.5, 0.4)->create(['price' => 250, 'category' => ProductCategory::Table]);
+        $rug = Product::factory()->published()->sized(2.0, 1.4, 0.01)->create(['price' => 200, 'category' => ProductCategory::Rug]);
+        $this->fakeGemini([
+            'options' => [[
+                'title' => 'Complete',
+                'concept' => '',
+                'zones' => [],
+                'tips' => [],
+                'items' => [
+                    ['product_id' => $table->id, 'spot' => 'any_wall', 'reason' => ''],
+                    ['product_id' => $rug->id, 'spot' => 'centre', 'reason' => ''],
+                ],
+            ]],
+            'missing_information' => [],
+        ]);
+
+        $this->actingAs($project->customer)
+            ->postJson(route('customer.projects.design-suggestions', $project), $this->payload(['budget' => 'under_1000', 'pieces' => [
+                ['product_id' => $sofa->id, 'x' => 0, 'z' => -1.3, 'rotation' => 0, 'scale_x' => 1, 'scale_z' => 1],
+            ]]))
+            ->assertOk()
+            ->assertJsonCount(1, 'options.0.items')
+            ->assertJsonPath('options.0.items.0.product_id', $table->id)
+            ->assertJsonPath('options.0.cost.total', 850)
+            ->assertJsonPath('options.0.cost.remaining', 150)
+            ->assertJsonPath('options.0.warnings', ["Left out {$rug->name} to stay within your budget."]);
+
+        Http::assertSent(fn (Request $request) => $this->sentRequest($request)['new_furniture_budget']['max_myr'] === 400);
+    }
+
+    public function test_no_design_is_asked_for_when_the_furniture_already_there_uses_the_whole_budget(): void
+    {
+        Http::preventStrayRequests();
+        $project = DesignProject::factory()->create();
+        $sofa = Product::factory()->published()->sized(2.0, 0.9, 0.8)->create(['price' => 1000, 'category' => ProductCategory::Sofa]);
+
+        $this->actingAs($project->customer)
+            ->postJson(route('customer.projects.design-suggestions', $project), $this->payload(['budget' => 'under_1000', 'pieces' => [
+                ['product_id' => $sofa->id, 'x' => 0, 'z' => -1.3, 'rotation' => 0, 'scale_x' => 1, 'scale_z' => 1],
+            ]]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['generation' => 'The furniture already in this room uses your whole Below RM1,000 budget. Choose a higher budget, or remove some pieces first.']);
     }
 
     public function test_trimming_never_leaves_a_desk_without_its_chair(): void
@@ -341,7 +390,7 @@ class RoomDesignSuggestionTest extends TestCase
             return str_starts_with($sent['preferences']['style'], 'Japandi:')
                 && $sent['preferences']['colours'] === $sentColours
                 && $sent['preferences']['product_condition'] === 'new'
-                && $sent['new_furniture_budget'] === ['label' => 'RM1,000–RM3,000', 'min_myr' => 1000, 'max_myr' => 3000];
+                && $sent['new_furniture_budget'] === ['whole_room_budget' => 'RM1,000–RM3,000', 'already_in_room_myr' => 0, 'min_myr' => 1000, 'max_myr' => 3000];
         });
     }
 

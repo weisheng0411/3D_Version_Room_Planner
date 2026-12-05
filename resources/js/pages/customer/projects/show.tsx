@@ -9,6 +9,7 @@ import {
     Search,
     Sparkles,
     Trash2,
+    Undo2,
     X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -53,6 +54,8 @@ const PRESET_ANGLES = [0, 90, 180, 270] as const;
 
 /** Contact closer than 5 mm counts as touching the wall, not passing it; positions are kept to the millimetre. */
 const WALL_TOLERANCE = 0.005;
+/** How many changes can be undone. */
+const UNDO_STEPS = 50;
 
 /** How many cheaper swaps to suggest when the room is over budget. */
 const MAX_ALTERNATIVES = 3;
@@ -178,6 +181,13 @@ export default function ShowProject({
     const [designingWithAi, setDesigningWithAi] = useState(false);
     const [dirty, setDirty] = useState(false);
     const [saving, setSaving] = useState(false);
+    // Earlier layouts, newest last, so a change can be undone in one step.
+    const history = useRef<PieceState[][]>([]);
+    const [canUndo, setCanUndo] = useState(false);
+    const piecesRef = useRef(pieces);
+    piecesRef.current = pieces;
+    // The layout when the current drag began; null when nothing is dragged.
+    const beforeDrag = useRef<PieceState[] | null>(null);
     const productsMap = useMemo(
         () =>
             new Map(
@@ -217,6 +227,13 @@ export default function ShowProject({
         const editor = new EditorSceneClass(hostRef.current, spec, {
             onSelect: setSelected,
             onChange: (key, transform, done) => {
+                beforeDrag.current ??= piecesRef.current;
+
+                if (done) {
+                    remember(beforeDrag.current);
+                    beforeDrag.current = null;
+                }
+
                 setPieces((current) =>
                     current.map((piece) =>
                         piece.key === key ? { ...piece, ...transform } : piece,
@@ -310,6 +327,28 @@ export default function ShowProject({
         : [];
     const [savingBudget, setSavingBudget] = useState(false);
 
+    /** Keep a layout to go back to, before a change is made. */
+    function remember(layout: PieceState[]) {
+        history.current = [...history.current, layout].slice(-UNDO_STEPS);
+        setCanUndo(true);
+    }
+
+    /** Go back to the layout before the last change, whatever it was. */
+    function undo() {
+        const previous = history.current.pop();
+
+        if (!previous) {
+            return;
+        }
+
+        setCanUndo(history.current.length > 0);
+        setPieces(previous);
+        setSelected((current) =>
+            previous.some((piece) => piece.key === current) ? current : null,
+        );
+        setDirty(true);
+    }
+
     /** Keep the picked budget range; the unsaved layout stays as it is. */
     function changeBudget(budgetRange: string) {
         setSavingBudget(true);
@@ -332,6 +371,7 @@ export default function ShowProject({
     function swapPiece(key: string, productId: number) {
         const newKey = `new-${nextPieceId.current++}`;
 
+        remember(pieces);
         setPieces((current) =>
             current.map((piece) =>
                 piece.key === key
@@ -359,6 +399,7 @@ export default function ShowProject({
         }
 
         const key = `new-${nextPieceId.current++}`;
+        remember(pieces);
         setPieces((current) => {
             const occupied = current.flatMap((piece) => {
                 const size = models.get(piece.productId);
@@ -423,6 +464,8 @@ export default function ShowProject({
             return;
         }
 
+        // The whole plan is one change, so one undo takes it all away.
+        remember(pieces);
         setPieces((current) => [...current, ...added]);
         setSelected(null);
         setDirty(true);
@@ -435,6 +478,7 @@ export default function ShowProject({
     }
 
     function removePiece(key: string) {
+        remember(piecesRef.current);
         setPieces((current) => current.filter((p) => p.key !== key));
         setSelected((current) => (current === key ? null : current));
         setDirty(true);
@@ -445,6 +489,7 @@ export default function ShowProject({
             return;
         }
 
+        remember(pieces);
         setPieces((current) =>
             current.map((piece) =>
                 piece.key === selected ? { ...piece, rotation: degrees } : piece,
@@ -453,7 +498,7 @@ export default function ShowProject({
         setDirty(true);
     }
 
-    /** Save the layout. The server then returns to the project list. */
+    /** Save the layout. The editor stays open, so the customer can go on. */
     function save() {
         if (!scene || saving) {
             return;
@@ -479,6 +524,7 @@ export default function ShowProject({
             },
             {
                 preserveScroll: true,
+                preserveState: true,
                 onSuccess: () => setDirty(false),
                 onFinish: () => setSaving(false),
             },
@@ -488,6 +534,8 @@ export default function ShowProject({
     // The keyboard handler is registered once, so it reads the latest state through refs.
     const saveRef = useRef(save);
     saveRef.current = save;
+    const undoRef = useRef(undo);
+    undoRef.current = undo;
     const selectedRef = useRef(selected);
     selectedRef.current = selected;
 
@@ -501,8 +549,23 @@ export default function ShowProject({
 
         window.addEventListener('beforeunload', handleBeforeUnload);
 
-        return () =>
+        // Leaving through a link in the app does not unload the page.
+        const stopGuarding = router.on('before', (event) => {
+            const visit = event.detail.visit;
+
+            if (!dirty || visit.method !== 'get' || visit.prefetch) {
+                return;
+            }
+
+            return window.confirm(
+                'You have unsaved changes. Leave without saving them?',
+            );
+        });
+
+        return () => {
             window.removeEventListener('beforeunload', handleBeforeUnload);
+            stopGuarding();
+        };
     }, [dirty]);
 
     useEffect(() => {
@@ -510,6 +573,16 @@ export default function ShowProject({
             if ((event.metaKey || event.ctrlKey) && event.key === 's') {
                 event.preventDefault();
                 saveRef.current();
+            }
+
+            if (
+                (event.metaKey || event.ctrlKey) &&
+                !event.shiftKey &&
+                event.key.toLowerCase() === 'z' &&
+                !document.activeElement?.matches('input, textarea, select')
+            ) {
+                event.preventDefault();
+                undoRef.current();
             }
 
             if (
@@ -903,6 +976,17 @@ export default function ShowProject({
                         )}
                         <SiteButton
                             type="button"
+                            variant="outline"
+                            onClick={undo}
+                            disabled={!canUndo}
+                            title="Undo (Ctrl+Z / ⌘Z)"
+                            data-test="undo-layout"
+                        >
+                            <Undo2 className="size-4" aria-hidden="true" />
+                            Undo
+                        </SiteButton>
+                        <SiteButton
+                            type="button"
                             variant="dark"
                             onClick={save}
                             disabled={!scene}
@@ -931,6 +1015,7 @@ export default function ShowProject({
                 pieces={pieces}
                 choices={designChoices}
                 budget={project.budget_range}
+                onBudgetChange={changeBudget}
                 onApply={applyDesign}
             />
             <ProductDetailDialog

@@ -11,9 +11,9 @@ use App\Http\Requests\Customer\StoreRoomFromPhotoRequest;
 use App\Models\DesignProject;
 use App\Services\RoomPhotoAnalyser;
 use App\Support\PublicMedia;
+use App\Support\RoomPhotoDrafts;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
@@ -29,8 +29,6 @@ use Inertia\Response;
  */
 class RoomFromPhotoController extends Controller
 {
-    private const DRAFT_HOURS = 6;
-
     /**
      * The review step once a photo has been read. The photo itself is
      * uploaded from the New Design Project page, so without a draft (or
@@ -41,7 +39,7 @@ class RoomFromPhotoController extends Controller
         Gate::authorize('create', DesignProject::class);
 
         $draftId = $request->string('draft')->toString();
-        $draft = $draftId === '' ? null : $this->draft($request, $draftId);
+        $draft = $draftId === '' ? null : RoomPhotoDrafts::find($request->user(), $draftId);
 
         if ($draft === null) {
             return to_route('customer.projects.create', ['source' => 'photo']);
@@ -86,20 +84,22 @@ class RoomFromPhotoController extends Controller
             throw ValidationException::withMessages(['photo' => 'This does not look like the inside of a room. Try a photo taken from a doorway or corner, showing the walls and floor.']);
         }
 
+        RoomPhotoDrafts::prune();
+
         $draftId = (string) Str::uuid();
         $photoPath = app(PublicMedia::class)->putFileAs(
-            'room-photo-drafts',
+            RoomPhotoDrafts::FOLDER,
             $photo,
             $draftId.'.'.strtolower($photo->getClientOriginalExtension() ?: $photo->extension()),
         );
 
-        Cache::put($this->draftKey($draftId), [
+        RoomPhotoDrafts::put($draftId, [
             'customer_id' => $request->user()->id,
             'name' => $validated['name'],
             'budget_range' => $validated['budget_range'] ?? null,
             'photo_path' => $photoPath,
             'analysis' => $analysis,
-        ], now()->addHours(self::DRAFT_HOURS));
+        ]);
 
         return to_route('customer.projects.from-photo.create', ['draft' => $draftId]);
     }
@@ -110,7 +110,7 @@ class RoomFromPhotoController extends Controller
     public function store(StoreRoomFromPhotoRequest $request): RedirectResponse
     {
         $draftId = $request->validated('draft');
-        $draft = $this->draft($request, $draftId);
+        $draft = RoomPhotoDrafts::find($request->user(), $draftId);
 
         if ($draft === null) {
             throw ValidationException::withMessages(['draft' => 'This photo has expired. Upload it again.']);
@@ -131,26 +131,9 @@ class RoomFromPhotoController extends Controller
             return $project;
         });
 
-        Cache::forget($this->draftKey($draftId));
+        RoomPhotoDrafts::forget($draftId);
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Your room is ready. Add furniture from the left, or let the AI suggest a design.']);
 
         return to_route('customer.projects.show', $project);
-    }
-
-    /**
-     * A draft this customer made that has not expired.
-     *
-     * @return array{customer_id: int, name: string, budget_range?: ?string, photo_path: string, analysis: array<string, mixed>}|null
-     */
-    private function draft(Request $request, string $draftId): ?array
-    {
-        $draft = Cache::get($this->draftKey($draftId));
-
-        return is_array($draft) && $draft['customer_id'] === $request->user()->id ? $draft : null;
-    }
-
-    private function draftKey(string $draftId): string
-    {
-        return 'room-photo-draft:'.$draftId;
     }
 }

@@ -26,6 +26,7 @@ class RoomFromPhotoTest extends TestCase
         parent::setUp();
 
         Storage::fake('public');
+        Storage::fake('local');
         config([
             'services.gemini.api_key' => 'test-key',
             'services.gemini.model' => 'gemini-test',
@@ -71,7 +72,7 @@ class RoomFromPhotoTest extends TestCase
             ->post(route('customer.projects.from-photo.analyse'), $this->upload())
             ->assertSessionHasErrors('photo');
 
-        $this->assertEmpty(Storage::disk('public')->allFiles());
+        $this->assertEmpty(Storage::disk('local')->allFiles());
     }
 
     #[TestWith([429])]
@@ -112,9 +113,9 @@ class RoomFromPhotoTest extends TestCase
                 ['type' => 'door', 'wall' => 'back', 'offset' => 0.0, 'width' => 0.9, 'height' => 2.1, 'bottom' => 0.0],
             ],
         ], $project->room_style);
-        Storage::disk('public')->assertExists($project->room_photo_path);
+        Storage::disk('local')->assertExists($project->room_photo_path);
         $this->assertStringStartsWith($project->filesDirectory().'/', $project->room_photo_path);
-        $this->assertEmpty(Storage::disk('public')->files('room-photo-drafts'));
+        $this->assertEmpty(Storage::disk('local')->files('room-photo-drafts'));
 
         $this->actingAs($customer)
             ->get(route('customer.projects.from-photo.create', ['draft' => $draftId]))

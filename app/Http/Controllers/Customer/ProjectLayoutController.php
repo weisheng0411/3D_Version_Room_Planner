@@ -13,7 +13,7 @@ class ProjectLayoutController extends Controller
 {
     /**
      * Save the room as the editor holds it, replacing every placed piece,
-     * then leave the editor for the project list.
+     * and return to the editor so the customer can carry on.
      */
     public function update(SaveProjectLayoutRequest $request, DesignProject $project): RedirectResponse
     {
@@ -42,6 +42,6 @@ class ProjectLayoutController extends Controller
 
         Inertia::flash('toast', ['type' => 'success', 'message' => "“{$project->name}” saved."]);
 
-        return to_route('customer.projects.index');
+        return to_route('customer.projects.show', $project);
     }
 }
