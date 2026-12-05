@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\FloorFinish;
 use App\Exceptions\AiServiceException;
 use App\Models\DesignProject;
 use App\Models\Product;
@@ -49,13 +50,13 @@ class RoomDesignAdvisor
         );
 
         $existingTotal = round($existing->sum('price'), 2);
-        $doorways = $this->doorways($project, $room);
+        $openingZones = $this->openingZones($project, $room);
 
         return [
             'options' => collect($answer['options'] ?? [])
                 ->filter(fn ($option) => is_array($option))
                 ->take(3)
-                ->map(fn (array $option) => $this->checkOption($option, $catalogue, $existing, $existingTotal, $room, $project->budget, $preferences['required_products'], $doorways))
+                ->map(fn (array $option) => $this->checkOption($option, $catalogue, $existing, $existingTotal, $room, $project->budget, $preferences['required_products'], $openingZones))
                 ->unique(fn (array $option) => collect($option['items'])->pluck('product_id')->sort()->implode(','))
                 ->values()
                 ->all(),
@@ -128,10 +129,10 @@ class RoomDesignAdvisor
      * @param  Collection<int, array{product_id: int, name: string, category: string, price: float, x: float, z: float, rotation: float, length: float, width: float, half_x: float, half_z: float}>  $existing
      * @param  array{length: float, width: float, height: float}  $room
      * @param  array<int, int>  $requiredProducts
-     * @param  list<array{x: float, z: float, rotation: float, length: float, width: float, category: string}>  $doorways
+     * @param  list<array{x: float, z: float, rotation: float, length: float, width: float, category: string, clear_below?: float}>  $openingZones
      * @return array<string, mixed>
      */
-    protected function checkOption(array $option, Collection $catalogue, Collection $existing, float $existingTotal, array $room, ?float $budget, array $requiredProducts, array $doorways): array
+    protected function checkOption(array $option, Collection $catalogue, Collection $existing, float $existingTotal, array $room, ?float $budget, array $requiredProducts, array $openingZones): array
     {
         $warnings = [];
         $chosen = [];
@@ -169,11 +170,12 @@ class RoomDesignAdvisor
 
         $positions = $this->planner->place(
             $room,
-            [...$existing->all(), ...$doorways],
+            [...$existing->all(), ...$openingZones],
             array_map(fn (array $choice) => [
                 'category' => $choice['product']->category->value,
                 'length' => $choice['product']->length_m,
                 'width' => $choice['product']->width_m,
+                'height' => $choice['product']->height_m,
                 'spot' => $choice['spot'],
             ], $chosen),
         );
@@ -295,21 +297,21 @@ class RoomDesignAdvisor
     }
 
     /**
-     * The floor in front of each door of a room built from a photo, which no
-     * furniture may block. Passed to the planner as if it were furniture.
+     * The parts of a room built from a photo that furniture must respect,
+     * passed to the planner as if they were furniture: the floor in front of
+     * each door stays clear, and in front of a window only pieces lower than
+     * its sill may stand, so nothing tall covers it.
      *
      * @param  array{length: float, width: float, height: float}  $room
-     * @return list<array{x: float, z: float, rotation: float, length: float, width: float, category: string}>
+     * @return list<array{x: float, z: float, rotation: float, length: float, width: float, category: string, clear_below?: float}>
      */
-    protected function doorways(DesignProject $project, array $room): array
+    protected function openingZones(DesignProject $project, array $room): array
     {
-        $depth = 0.9;
-        $doorways = [];
+        $zones = [];
 
         foreach ($project->room_style['openings'] ?? [] as $opening) {
-            if ($opening['type'] !== 'door') {
-                continue;
-            }
+            $isDoor = $opening['type'] === 'door';
+            $depth = $isDoor ? 0.9 : 0.5;
 
             [$x, $z, $rotation] = match ($opening['wall']) {
                 'back' => [$opening['offset'], -$room['width'] / 2 + $depth / 2, 0.0],
@@ -318,10 +320,12 @@ class RoomDesignAdvisor
                 default => [$room['length'] / 2 - $depth / 2, $opening['offset'], 270.0],
             };
 
-            $doorways[] = ['x' => $x, 'z' => $z, 'rotation' => $rotation, 'length' => $opening['width'] + 0.1, 'width' => $depth, 'category' => 'doorway'];
+            $zone = ['x' => $x, 'z' => $z, 'rotation' => $rotation, 'length' => $opening['width'] + 0.1, 'width' => $depth, 'category' => $isDoor ? 'doorway' : 'window'];
+
+            $zones[] = $isDoor ? $zone : [...$zone, 'clear_below' => (float) $opening['bottom']];
         }
 
-        return $doorways;
+        return $zones;
     }
 
     /**
@@ -370,11 +374,13 @@ class RoomDesignAdvisor
         - zones: up to 3 short names, such as "Reading corner".
         - tips: at most 2 practical tips that do not need buying anything, such as where to put a plant or how to use daylight.
 
+        The room is the customer's real home. Its size, walls, wall colour, floor, windows and doors are fixed: you only add furniture, and furniture already in the room stays. The style and colours the customer chose describe the furniture. When the room lists its wall_colour and floor, choose pieces that suit them.
+
         Only use products from the catalogue, by product_id. Never invent products, prices, sizes, suppliers or links.
 
         Where things go: you do not give coordinates. For each item choose a spot, and the app places it flush against walls and without overlaps:
         - back_wall, front_wall, left_wall, right_wall: against that wall, facing into the room. any_wall: whichever wall has space. Use walls for beds (headboard to the wall), sofas, desks, wardrobes and shelves, and spread big pieces over different walls.
-        - The room lists which walls have doors and windows (doors_on_walls, windows_on_walls). Do not put beds, sofas or wardrobes against a wall with a door; the app keeps the floor in front of doors clear and leaves out what cannot fit. A desk or reading chair by a window wall gets daylight.
+        - The room lists which walls have doors and windows (doors_on_walls, windows_on_walls). Do not put beds, sofas or wardrobes against a wall with a door, and do not put tall pieces such as wardrobes or shelves against a window wall; the app keeps doorways clear, keeps tall pieces away from windows and leaves out what cannot fit. A desk or reading chair by a window wall gets daylight.
         - corner: in a corner; good for floor lamps, plants and small decor.
         - centre: free floor in the middle of the room; good for a dining table.
         - with_bed, with_sofa, with_desk, with_table: next to that piece, either one already in the room or one listed earlier in the same plan. A chair with_desk or with_table sits at it, facing it. A coffee table or rug with_sofa lies in front of the sofa. A bedside table or lamp with_bed stands beside the bed.
@@ -399,6 +405,8 @@ class RoomDesignAdvisor
                 'height_m' => $room['height'],
                 'doors_on_walls' => $this->openingWalls($project, 'door'),
                 'windows_on_walls' => $this->openingWalls($project, 'window'),
+                'wall_colour' => $project->room_style['wall_colour'] ?? null,
+                'floor' => isset($project->room_style['floor']) ? FloorFinish::from($project->room_style['floor'])->label() : null,
             ],
             'budget_myr' => $project->budget,
             'budget_already_used_by_existing_furniture_myr' => round($existing->sum('price'), 2),

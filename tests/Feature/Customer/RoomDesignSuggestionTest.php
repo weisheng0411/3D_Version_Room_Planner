@@ -205,7 +205,10 @@ class RoomDesignSuggestionTest extends TestCase
         Http::assertSent(function (Request $request) {
             $sent = json_decode(Str::after($request['contents'][0]['parts'][0]['text'], "\n"), true);
 
-            return $sent['room']['doors_on_walls'] === ['back_wall'] && $sent['room']['windows_on_walls'] === [];
+            return $sent['room']['doors_on_walls'] === ['back_wall']
+                && $sent['room']['windows_on_walls'] === []
+                && $sent['room']['wall_colour'] === '#ffffff'
+                && $sent['room']['floor'] === 'Tiles';
         });
     }
 
