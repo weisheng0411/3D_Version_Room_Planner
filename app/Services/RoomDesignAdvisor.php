@@ -7,6 +7,7 @@ use App\Enums\FloorFinish;
 use App\Exceptions\AiServiceException;
 use App\Models\DesignProject;
 use App\Models\Product;
+use App\Support\FloorPlan;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
@@ -313,7 +314,8 @@ class RoomDesignAdvisor
      * The parts of a room built from a photo that furniture must respect,
      * passed to the planner as if they were furniture: the floor in front of
      * each door stays clear, and in front of a window only pieces lower than
-     * its sill may stand, so nothing tall covers it.
+     * its sill may stand, so nothing tall covers it. In a shaped room, the
+     * parts with no floor are blocked out the same way.
      *
      * @param  array{length: float, width: float, height: float}  $room
      * @return list<array{x: float, z: float, rotation: float, length: float, width: float, category: string, clear_below?: float}>
@@ -336,6 +338,18 @@ class RoomDesignAdvisor
             $zone = ['x' => $x, 'z' => $z, 'rotation' => $rotation, 'length' => $opening['width'] + 0.1, 'width' => $depth, 'category' => $isDoor ? 'doorway' : 'window'];
 
             $zones[] = $isDoor ? $zone : [...$zone, 'clear_below' => (float) $opening['bottom']];
+        }
+
+        // In a shaped room (an L, say) the squares with no floor are walled off.
+        foreach (FloorPlan::blockedZones($project->floor_plan, $room['length'], $room['width']) as $blocked) {
+            $zones[] = [
+                'x' => ($blocked['min_x'] + $blocked['max_x']) / 2,
+                'z' => ($blocked['min_z'] + $blocked['max_z']) / 2,
+                'rotation' => 0.0,
+                'length' => $blocked['max_x'] - $blocked['min_x'],
+                'width' => $blocked['max_z'] - $blocked['min_z'],
+                'category' => 'no_floor',
+            ];
         }
 
         return $zones;
@@ -428,6 +442,9 @@ class RoomDesignAdvisor
                 'length_m' => $room['length'],
                 'width_m' => $room['width'],
                 'height_m' => $room['height'],
+                'shape' => $project->floor_plan === null
+                    ? 'rectangle'
+                    : 'Not a rectangle. Floor plan in half-metre squares, back wall first, # is floor and . is no floor: '.implode(' / ', $project->floor_plan['rows']),
                 'doors_on_walls' => $this->openingWalls($project, 'door'),
                 'windows_on_walls' => $this->openingWalls($project, 'window'),
                 'wall_colour' => $project->room_style['wall_colour'] ?? null,

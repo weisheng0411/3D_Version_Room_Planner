@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\DesignBudget;
 use App\Enums\ProjectStatus;
 use App\Enums\RoomSource;
+use App\Support\FloorPlan;
 use App\Support\PublicMedia;
 use Database\Factories\DesignProjectFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -33,13 +34,14 @@ use Illuminate\Support\Str;
  * @property DesignBudget|null $budget_range
  * @property string|null $thumbnail_path
  * @property string|null $room_photo_path
+ * @property array{cell: float, rows: list<string>}|null $floor_plan
  * @property array{wall_colour: string, floor: string, openings: list<array{type: string, wall: string, offset: float, width: float, height: float, bottom: float}>}|null $room_style
  * @property int $conflict_count
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
 #[Fillable([
-    'name', 'room_source', 'room_length_m', 'room_width_m', 'room_height_m', 'budget', 'budget_range', 'room_style',
+    'name', 'room_source', 'room_length_m', 'room_width_m', 'room_height_m', 'budget', 'budget_range', 'room_style', 'floor_plan',
 ])]
 class DesignProject extends Model
 {
@@ -51,6 +53,19 @@ class DesignProject extends Model
      *
      * @return array<string, string>
      */
+    /**
+     * Keep the floor plan fitted to the room's size; rooms without typed
+     * dimensions (uploaded models) have none.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (DesignProject $project) {
+            $project->floor_plan = $project->room_length_m === null || $project->room_width_m === null
+                ? null
+                : FloorPlan::normalise($project->floor_plan, $project->room_length_m, $project->room_width_m);
+        });
+    }
+
     protected function casts(): array
     {
         return [
@@ -61,6 +76,7 @@ class DesignProject extends Model
             'budget' => 'float',
             'budget_range' => DesignBudget::class,
             'room_style' => 'array',
+            'floor_plan' => 'array',
             'conflict_count' => 'integer',
         ];
     }

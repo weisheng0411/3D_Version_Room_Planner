@@ -52,6 +52,12 @@ export type RoomOpening = {
     bottom: number;
 };
 
+/** A room's shape: rows of half-metre squares, '#' floor and '.' none; row 0 is the back wall. */
+export type FloorPlan = {
+    cell: number;
+    rows: string[];
+};
+
 export type RoomStyle = {
     wall_colour: string;
     floor: 'light_wood' | 'dark_wood' | 'tile' | 'concrete' | 'carpet';
@@ -69,6 +75,8 @@ export type DesignProject = {
     room_height_m: number | null;
     /** How a room built from a photo looks; null for other rooms. */
     room_style: RoomStyle | null;
+    /** The room's shape as half-metre floor squares; null for a plain rectangle. */
+    floor_plan: FloorPlan | null;
     room_photo_url: string | null;
     budget: number | null;
     /** The budget range picked from the list, such as `1000_3000`; null when none was picked. */

@@ -2,15 +2,19 @@
 
 namespace App\Http\Requests\Customer;
 
+use App\Concerns\FloorPlanRules;
 use App\Enums\FloorFinish;
 use App\Models\DesignProject;
 use App\Support\RoomStyle;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class StoreRoomFromPhotoRequest extends FormRequest
 {
+    use FloorPlanRules;
+
     public function authorize(): bool
     {
         return $this->user()->can('create', DesignProject::class);
@@ -38,7 +42,16 @@ class StoreRoomFromPhotoRequest extends FormRequest
             'openings.*.width' => ['required', 'numeric', 'between:0.3,15'],
             'openings.*.height' => ['required', 'numeric', 'between:0.3,6'],
             'openings.*.bottom' => ['required', 'numeric', 'between:0,6'],
+            ...$this->floorPlanRules(),
         ];
+    }
+
+    /**
+     * @return array<int, callable>
+     */
+    public function after(): array
+    {
+        return [fn (Validator $validator) => $this->checkFloorPlan($validator)];
     }
 
     /**

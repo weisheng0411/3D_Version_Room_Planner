@@ -17,7 +17,6 @@ import {
     PCFShadowMap,
     PerspectiveCamera,
     Plane,
-    PlaneGeometry,
     Raycaster,
     SRGBColorSpace,
     Vector2,
@@ -34,7 +33,17 @@ import type { Dimensions } from '@/lib/three/fit-model';
 import { describeLoadError, loadModel } from '@/lib/three/load-model';
 import { floorMaterial, openingModel } from '@/lib/three/room-look';
 import { addLights, stageScene } from '@/lib/three/stage';
-import type { RoomStyle } from '@/types';
+import {
+    blockedRects,
+    cellRect,
+    floorRects,
+    gridSize,
+    isFloor,
+    wallForOpening,
+    wallSegments,
+} from '@/lib/floor-plan';
+import type { Rect } from '@/lib/floor-plan';
+import type { FloorPlan, RoomStyle } from '@/types';
 
 /** Where a piece stands and how it is sized. Rotation in degrees about Y. */
 export type Transform = {
@@ -60,11 +69,15 @@ export type RoomSpec =
           height: number;
           /** Wall colour, floor and openings of a room built from a photo. */
           style?: RoomStyle | null;
+          /** The room's shape, for rooms that are not a plain rectangle. */
+          plan?: FloorPlan | null;
       }
     | { kind: 'upload'; url: string };
 
 export type RoomInfo = {
     bounds: RoomBounds;
+    /** Where there is floor; for uploaded rooms, the whole bounds. */
+    floorParts?: Rect[];
     size: Dimensions;
     convertedFromCentimetres: boolean;
 };
@@ -223,6 +236,7 @@ export class EditorScene {
                 room.width,
                 room.height,
                 room.style ?? null,
+                room.plan ?? null,
             );
         } else {
             this.loadUploadedRoom(room.url);
@@ -461,7 +475,10 @@ export class EditorScene {
         );
         if (withGrid) {
             this.roomGroup.add(
-                this.floorGrid(info.bounds, info.bounds.floor + 0.003),
+                this.floorGrid(
+                    info.floorParts ?? [info.bounds],
+                    info.bounds.floor + 0.003,
+                ),
             );
         }
 
@@ -474,9 +491,11 @@ export class EditorScene {
         width: number,
         height: number,
         style: RoomStyle | null,
+        plan: FloorPlan | null,
     ) {
+        const floorParts = floorRects(plan, length, width);
         const floor = new Mesh(
-            new PlaneGeometry(length, width),
+            floorGeometry(floorParts, length, width),
             style
                 ? floorMaterial(style.floor, length, width)
                 : new MeshStandardMaterial({
@@ -494,70 +513,95 @@ export class EditorScene {
             roughness: 0.95,
             side: DoubleSide,
         });
-        const sides = [
-            {
-                name: 'back',
-                size: [length + thickness * 2, height, thickness],
-                at: [0, height / 2, -width / 2 - thickness / 2],
-                inward: [0, 0, 1],
-            },
-            {
-                name: 'front',
-                size: [length + thickness * 2, height, thickness],
-                at: [0, height / 2, width / 2 + thickness / 2],
-                inward: [0, 0, -1],
-            },
-            {
-                name: 'left',
-                size: [thickness, height, width],
-                at: [-length / 2 - thickness / 2, height / 2, 0],
-                inward: [1, 0, 0],
-            },
-            {
-                name: 'right',
-                size: [thickness, height, width],
-                at: [length / 2 + thickness / 2, height / 2, 0],
-                inward: [-1, 0, 0],
-            },
-        ];
+        const { columns, rows } = gridSize(length, width);
+        // Whether a point just off a wall's end is floor: there the walls
+        // meet in an inside corner, so the wall must not reach past its end.
+        const floorAt = (x: number, z: number) => {
+            if (!plan) {
+                return Math.abs(x) < length / 2 && Math.abs(z) < width / 2;
+            }
 
-        for (const side of sides) {
+            for (let row = 0; row < rows; row++) {
+                for (let column = 0; column < columns; column++) {
+                    const cell = cellRect(row, column, length, width);
+
+                    if (
+                        x > cell.minX &&
+                        x < cell.maxX &&
+                        z > cell.minZ &&
+                        z < cell.maxZ
+                    ) {
+                        return isFloor(plan, row, column);
+                    }
+                }
+            }
+
+            return false;
+        };
+        const walls = wallSegments(plan, length, width);
+        const meshes = new Map<(typeof walls)[number], Mesh>();
+
+        for (const wall of walls) {
+            const probe = 0.01;
+            const inside = (along: number) =>
+                wall.axis === 'x'
+                    ? floorAt(along, wall.at + wall.inward.z * probe)
+                    : floorAt(wall.at + wall.inward.x * probe, along);
+            const reachFrom = inside(wall.from - probe) ? 0 : thickness;
+            const reachTo = inside(wall.to + probe) ? 0 : thickness;
+            const from = wall.from - reachFrom;
+            const to = wall.to + reachTo;
+            const span = to - from;
+            const mid = (from + to) / 2;
+            const behind = thickness / 2;
             const mesh = new Mesh(
-                new BoxGeometry(side.size[0], side.size[1], side.size[2]),
+                wall.axis === 'x'
+                    ? new BoxGeometry(span, height, thickness)
+                    : new BoxGeometry(thickness, height, span),
                 wallMaterial,
             );
-            mesh.position.set(side.at[0], side.at[1], side.at[2]);
+            mesh.position.set(
+                wall.axis === 'x' ? mid : wall.at - wall.inward.x * behind,
+                height / 2,
+                wall.axis === 'x' ? wall.at - wall.inward.z * behind : mid,
+            );
             mesh.receiveShadow = true;
             this.roomGroup.add(mesh);
+            meshes.set(wall, mesh);
             this.walls.push({
                 mesh,
                 point: mesh.position.clone(),
-                inward: new Vector3(
-                    side.inward[0],
-                    side.inward[1],
-                    side.inward[2],
-                ),
+                inward: new Vector3(wall.inward.x, 0, wall.inward.z),
             });
+        }
 
-            // Windows and doors sit just inside the wall and hide with it.
-            for (const opening of style?.openings ?? []) {
-                if (opening.wall !== side.name) {
-                    continue;
-                }
+        // Windows and doors sit just inside their wall and hide with it.
+        for (const opening of style?.openings ?? []) {
+            const wall = wallForOpening(walls, opening.wall, opening.offset);
+            const mesh = wall ? meshes.get(wall) : undefined;
 
-                const model = openingModel(opening);
-                const along = opening.offset;
-                const inset = thickness / 2 + 0.004;
-                const centreY =
-                    opening.bottom + opening.height / 2 - height / 2;
-                model.position.set(
-                    side.inward[2] !== 0 ? along : side.inward[0] * inset,
-                    centreY,
-                    side.inward[2] !== 0 ? side.inward[2] * inset : along,
-                );
-                model.rotation.y = Math.atan2(side.inward[0], side.inward[2]);
-                mesh.add(model);
+            if (!wall || !mesh || wall.to - wall.from < opening.width) {
+                continue;
             }
+
+            const wallMid = mesh.position[wall.axis];
+            const reach = (wall.to - wall.from) / 2 - opening.width / 2;
+            const centre = MathUtils.clamp(
+                opening.offset,
+                (wall.from + wall.to) / 2 - reach,
+                (wall.from + wall.to) / 2 + reach,
+            );
+            const along = centre - wallMid;
+            const model = openingModel(opening);
+            const inset = thickness / 2 + 0.004;
+            const centreY = opening.bottom + opening.height / 2 - height / 2;
+            model.position.set(
+                wall.axis === 'x' ? along : wall.inward.x * inset,
+                centreY,
+                wall.axis === 'x' ? wall.inward.z * inset : along,
+            );
+            model.rotation.y = Math.atan2(wall.inward.x, wall.inward.z);
+            mesh.add(model);
         }
 
         this.setRoom(
@@ -569,9 +613,11 @@ export class EditorScene {
                     maxZ: width / 2,
                     floor: 0,
                     ceiling: height,
+                    blocked: blockedRects(plan, length, width),
                 },
                 size: { length, width, height },
                 convertedFromCentimetres: false,
+                floorParts,
             },
             style === null,
         );
@@ -614,40 +660,42 @@ export class EditorScene {
     }
 
     /** Half-metre grid over the floor, a little darker every metre. */
-    private floorGrid(bounds: RoomBounds, y: number): Group {
+    private floorGrid(parts: Rect[], y: number): Group {
         const group = new Group();
         const minor: number[] = [];
         const major: number[] = [];
         const step = 0.5;
 
-        for (
-            let x = Math.ceil(bounds.minX / step) * step;
-            x <= bounds.maxX + 1e-6;
-            x += step
-        ) {
-            (close(x % 1, 0) ? major : minor).push(
-                x,
-                y,
-                bounds.minZ,
-                x,
-                y,
-                bounds.maxZ,
-            );
-        }
+        for (const part of parts) {
+            for (
+                let x = Math.ceil(part.minX / step) * step;
+                x <= part.maxX + 1e-6;
+                x += step
+            ) {
+                (close(x % 1, 0) ? major : minor).push(
+                    x,
+                    y,
+                    part.minZ,
+                    x,
+                    y,
+                    part.maxZ,
+                );
+            }
 
-        for (
-            let z = Math.ceil(bounds.minZ / step) * step;
-            z <= bounds.maxZ + 1e-6;
-            z += step
-        ) {
-            (close(z % 1, 0) ? major : minor).push(
-                bounds.minX,
-                y,
-                z,
-                bounds.maxX,
-                y,
-                z,
-            );
+            for (
+                let z = Math.ceil(part.minZ / step) * step;
+                z <= part.maxZ + 1e-6;
+                z += step
+            ) {
+                (close(z % 1, 0) ? major : minor).push(
+                    part.minX,
+                    y,
+                    z,
+                    part.maxX,
+                    y,
+                    z,
+                );
+            }
         }
 
         const lines = (points: number[], opacity: number) => {
@@ -871,4 +919,47 @@ export class EditorScene {
         this.select(key);
         this.callbacks.onSelect(key);
     };
+}
+
+/**
+ * The floor as flat rectangles, in the plane's own coordinates (it is
+ * turned flat afterwards), with texture coordinates over the whole length ×
+ * width so the floor pattern runs on unbroken across the parts.
+ */
+function floorGeometry(
+    parts: Rect[],
+    length: number,
+    width: number,
+): BufferGeometry {
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const normals: number[] = [];
+    const indices: number[] = [];
+
+    for (const part of parts) {
+        const first = positions.length / 3;
+        const corners = [
+            [part.minX, part.maxZ],
+            [part.maxX, part.maxZ],
+            [part.maxX, part.minZ],
+            [part.minX, part.minZ],
+        ];
+
+        for (const [x, z] of corners) {
+            // Turned flat by -90° about X, the plane's +Y becomes the room's -Z.
+            positions.push(x, -z, 0);
+            normals.push(0, 0, 1);
+            uvs.push((x + length / 2) / length, (width / 2 - z) / width);
+        }
+
+        indices.push(first, first + 1, first + 2, first, first + 2, first + 3);
+    }
+
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3));
+    geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
+    geometry.setIndex(indices);
+
+    return geometry;
 }

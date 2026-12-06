@@ -148,6 +148,26 @@ class RoomFromPhotoTest extends TestCase
             ->assertSessionHasErrors(['room_length_m', 'wall_colour', 'floor', 'openings.0.type', 'openings.0.wall']);
     }
 
+    public function test_an_l_shaped_room_in_the_photo_is_suggested_and_saved(): void
+    {
+        $customer = User::factory()->create();
+        $this->fakeGemini([...$this->reading(), 'length_m' => 2, 'width_m' => 1.5, 'shape' => 'l_shape', 'missing_corner' => 'back_left', 'cut_length_m' => 1, 'cut_width_m' => 1]);
+        $response = $this->actingAs($customer)->post(route('customer.projects.from-photo.analyse'), $this->upload());
+        $draftId = str($response->headers->get('Location'))->after('draft=')->toString();
+
+        $this->actingAs($customer)
+            ->get(route('customer.projects.from-photo.create', ['draft' => $draftId]))
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('draft.analysis.floor_plan.rows', ['..##', '..##', '####']));
+
+        $this->actingAs($customer)->post(route('customer.projects.from-photo.store'), $this->confirmed($draftId, [
+            'room_length_m' => 2,
+            'room_width_m' => 1.5,
+            'floor_plan' => ['cell' => 0.5, 'rows' => ['..##', '####', '####']],
+        ]))->assertSessionHasNoErrors();
+
+        $this->assertSame(['..##', '####', '####'], DesignProject::sole()->floor_plan['rows']);
+    }
+
     private function analysedDraft(User $customer): string
     {
         $this->fakeGemini($this->reading());

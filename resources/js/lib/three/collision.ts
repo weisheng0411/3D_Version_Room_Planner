@@ -23,6 +23,8 @@ export type RoomBounds = {
     maxZ: number;
     floor: number;
     ceiling: number;
+    /** In a shaped room (an L, say), the parts with no floor. */
+    blocked?: { minX: number; maxX: number; minZ: number; maxZ: number }[];
 };
 
 type Point = { x: number; z: number };
@@ -105,6 +107,19 @@ export function overlaps(a: Placement, b: Placement): boolean {
     return true;
 }
 
+/** A part with no floor, as a block no piece may overlap at any height. */
+function wallOff(rect: NonNullable<RoomBounds['blocked']>[number]): Placement {
+    return {
+        x: (rect.minX + rect.maxX) / 2,
+        z: (rect.minZ + rect.maxZ) / 2,
+        y: -1000,
+        rotation: 0,
+        length: rect.maxX - rect.minX,
+        width: rect.maxZ - rect.minZ,
+        height: 3000,
+    };
+}
+
 /** Which walls, floor or ceiling a piece passes through. */
 export function boundaryProblems(piece: Placement, room: RoomBounds): string[] {
     const problems: string[] = [];
@@ -120,6 +135,10 @@ export function boundaryProblems(piece: Placement, room: RoomBounds): string[] {
 
     if (minZ < room.minZ - TOUCHING || maxZ > room.maxZ + TOUCHING) {
         problems.push('Sticks out through the back or front wall');
+    }
+
+    if ((room.blocked ?? []).some((rect) => overlaps(piece, wallOff(rect)))) {
+        problems.push('Stands where the room has no floor');
     }
 
     if (piece.y < room.floor - TOUCHING) {
@@ -144,12 +163,48 @@ export function clampInside(piece: Placement, room: RoomBounds): Placement {
             ? (min + max) / 2
             : Math.min(Math.max(value, min + h), max - h);
 
-    return {
-        ...piece,
-        x: clampAxis(piece.x, room.minX, room.maxX, half.x),
-        z: clampAxis(piece.z, room.minZ, room.maxZ, half.z),
-        y: Math.max(piece.y, room.floor),
-    };
+    let x = clampAxis(piece.x, room.minX, room.maxX, half.x);
+    let z = clampAxis(piece.z, room.minZ, room.maxZ, half.z);
+
+    // In a shaped room, step out of any part with no floor the shortest way.
+    for (let pass = 0; pass < 3; pass++) {
+        for (const rect of room.blocked ?? []) {
+            const inX = x + half.x > rect.minX && x - half.x < rect.maxX;
+            const inZ = z + half.z > rect.minZ && z - half.z < rect.maxZ;
+
+            if (!inX || !inZ) {
+                continue;
+            }
+
+            const moves = [
+                { x: rect.minX - half.x - x, z: 0 },
+                { x: rect.maxX + half.x - x, z: 0 },
+                { x: 0, z: rect.minZ - half.z - z },
+                { x: 0, z: rect.maxZ + half.z - z },
+            ]
+                .filter(
+                    (move) =>
+                        x + move.x - half.x >= room.minX - TOUCHING &&
+                        x + move.x + half.x <= room.maxX + TOUCHING &&
+                        z + move.z - half.z >= room.minZ - TOUCHING &&
+                        z + move.z + half.z <= room.maxZ + TOUCHING,
+                )
+                .sort(
+                    (a, b) =>
+                        Math.abs(a.x) +
+                        Math.abs(a.z) -
+                        Math.abs(b.x) -
+                        Math.abs(b.z),
+                );
+
+            if (moves[0]) {
+                x += moves[0].x;
+                z += moves[0].z;
+            }
+        }
+    }
+
+    return { ...piece, x, z, y: Math.max(piece.y, room.floor) };
 }
 
 /** Start near the room centre and use a clear spot when one can be found. */
@@ -160,6 +215,7 @@ export function initialPlacement(
 ): Placement {
     const centre = clampInside(piece, room);
     const clear = (candidate: Placement) =>
+        boundaryProblems(candidate, room).length === 0 &&
         !occupied.some((existing) => overlaps(candidate, existing));
 
     if (clear(centre)) {

@@ -49,7 +49,7 @@ class RoomLayoutPlanner
     private const MAX_FLOOR_SHARE = 0.55;
 
     /** Parts of the room passed in as if they were furniture. */
-    private const ROOM_PARTS = ['doorway', 'window'];
+    private const ROOM_PARTS = ['doorway', 'window', 'no_floor'];
 
     private const STEP = 0.05;
 

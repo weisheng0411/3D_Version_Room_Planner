@@ -6,11 +6,13 @@ import FileDrop from '@/components/provider/file-drop';
 import { SiteButton } from '@/components/site/site-button';
 import { SelectField, TextField } from '@/components/site/site-field';
 import PageHeader from '@/components/studio/page-header';
-import RoomThumbnail from '@/components/studio/room-thumbnail';
+import FloorPlanGrid from '@/components/studio/floor-plan-grid';
+import { fitPlan, isConnected } from '@/lib/floor-plan';
 import { cn } from '@/lib/utils';
 import { dashboard } from '@/routes/customer';
 import { store } from '@/routes/customer/projects';
 import { analyse } from '@/routes/customer/projects/from-photo';
+import type { FloorPlan } from '@/types';
 
 type Source = 'dimensions' | 'photo';
 
@@ -22,6 +24,7 @@ type CreateProjectData = {
     room_height_m: string;
     photo: File | null;
     budget_range: string;
+    floor_plan: FloorPlan | null;
 };
 
 type Props = {
@@ -55,12 +58,17 @@ export default function CreateProject({ budgets }: Props) {
         room_height_m: '2.7',
         photo: null,
         budget_range: '',
+        floor_plan: null,
     });
 
     const isPhoto = form.data.room_source === 'photo';
     const length = Number(form.data.room_length_m);
     const width = Number(form.data.room_width_m);
     const canPreview = length >= 1 && width >= 1 && length <= 30 && width <= 30;
+    const planJoinsUp =
+        !canPreview ||
+        form.data.floor_plan === null ||
+        isConnected(fitPlan(form.data.floor_plan, length, width));
 
     const photoUrl = useMemo(
         () => (form.data.photo ? URL.createObjectURL(form.data.photo) : null),
@@ -110,6 +118,7 @@ export default function CreateProject({ budgets }: Props) {
             room_width_m: data.room_width_m,
             room_height_m: data.room_height_m,
             budget_range: data.budget_range || null,
+            floor_plan: data.floor_plan,
         }));
         form.post(store().url);
     }
@@ -272,7 +281,7 @@ export default function CreateProject({ budgets }: Props) {
                             loadingLabel={
                                 isPhoto ? 'Reading your photo…' : 'Creating…'
                             }
-                            disabled={isPhoto && !form.data.photo}
+                            disabled={isPhoto ? !form.data.photo : !planJoinsUp}
                             className="w-full sm:w-fit"
                             data-test="create-project-button"
                         >
@@ -287,7 +296,7 @@ export default function CreateProject({ budgets }: Props) {
                     </div>
 
                     <aside
-                        aria-label="Preview"
+                        aria-label={isPhoto ? 'Preview' : 'Room shape'}
                         className="grid content-start gap-4 lg:col-span-5 lg:col-start-8"
                     >
                         {isPhoto ? (
@@ -308,19 +317,19 @@ export default function CreateProject({ budgets }: Props) {
                                     </span>
                                 </div>
                             )
+                        ) : canPreview ? (
+                            <FloorPlanGrid
+                                length={length}
+                                width={width}
+                                value={form.data.floor_plan}
+                                onChange={(plan) =>
+                                    form.setData('floor_plan', plan)
+                                }
+                                error={form.errors.floor_plan}
+                            />
                         ) : (
-                            <div className="aspect-[4/3] rounded-[6px] border border-hairline bg-sand/60 p-6">
-                                {canPreview ? (
-                                    <RoomThumbnail
-                                        length={length}
-                                        width={width}
-                                        footprints={[]}
-                                    />
-                                ) : (
-                                    <p className="grid size-full place-items-center text-sm text-umber">
-                                        Enter a size between 1 and 30 m
-                                    </p>
-                                )}
+                            <div className="grid aspect-[4/3] place-items-center rounded-[6px] border border-hairline bg-sand/60 p-6 text-sm text-umber">
+                                Enter a size between 1 and 30 m
                             </div>
                         )}
                         {isPhoto ? (
@@ -338,13 +347,7 @@ export default function CreateProject({ budgets }: Props) {
                                     true.
                                 </li>
                             </ul>
-                        ) : (
-                            <p className="text-sm text-umber tabular-nums">
-                                {canPreview
-                                    ? `Floor ${(length * width).toFixed(1)} m² · top-down plan, 1 m grid`
-                                    : '–'}
-                            </p>
-                        )}
+                        ) : null}
                     </aside>
                 </form>
             </div>

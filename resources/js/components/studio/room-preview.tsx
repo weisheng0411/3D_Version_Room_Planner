@@ -1,13 +1,15 @@
 import { useEffect, useRef } from 'react';
 import { EditorScene } from '@/lib/three/editor-scene';
 import { cn } from '@/lib/utils';
-import type { RoomStyle } from '@/types';
+import type { FloorPlan, RoomStyle } from '@/types';
 
 type Props = {
     length: number;
     width: number;
     height: number;
     style: RoomStyle;
+    /** The room's shape, when it is not a plain rectangle. */
+    plan?: FloorPlan | null;
     className?: string;
 };
 
@@ -23,10 +25,11 @@ export default function RoomPreview({
     width,
     height,
     style,
+    plan = null,
     className,
 }: Props) {
     const hostRef = useRef<HTMLDivElement>(null);
-    const key = JSON.stringify({ length, width, height, style });
+    const key = JSON.stringify({ length, width, height, style, plan });
 
     useEffect(() => {
         const host = hostRef.current;
@@ -39,7 +42,7 @@ export default function RoomPreview({
         const timer = window.setTimeout(() => {
             scene = new EditorScene(
                 host,
-                { kind: 'dimensions', length, width, height, style },
+                { kind: 'dimensions', length, width, height, style, plan },
                 {
                     onSelect: noop,
                     onChange: noop,

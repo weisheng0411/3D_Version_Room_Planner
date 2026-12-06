@@ -35,6 +35,7 @@ export function ProjectPicture({ project }: { project: DesignProject }) {
                     length={project.room_length_m}
                     width={project.room_width_m}
                     footprints={project.footprints}
+                    plan={project.floor_plan}
                 />
             </div>
         );

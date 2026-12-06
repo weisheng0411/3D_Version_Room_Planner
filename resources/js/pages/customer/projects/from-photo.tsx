@@ -16,11 +16,13 @@ import {
 } from '@/components/site/site-field';
 import { display } from '@/components/site/site-text';
 import PageHeader from '@/components/studio/page-header';
+import FloorPlanGrid from '@/components/studio/floor-plan-grid';
 import RoomPreview from '@/components/studio/room-preview';
+import { fitPlan, isConnected } from '@/lib/floor-plan';
 import { cn } from '@/lib/utils';
 import { create as createProject } from '@/routes/customer/projects';
 import { store } from '@/routes/customer/projects/from-photo';
-import type { RoomOpening, RoomStyle } from '@/types';
+import type { FloorPlan, RoomOpening, RoomStyle } from '@/types';
 
 type Draft = {
     id: string;
@@ -32,6 +34,8 @@ type Draft = {
         length: number;
         width: number;
         height: number;
+        /** The AI's guess at the room's shape; null for a plain rectangle. */
+        floor_plan: FloorPlan | null;
         style: RoomStyle;
     };
 };
@@ -89,6 +93,7 @@ type RoomForm = {
     wall_colour: string;
     floor: RoomStyle['floor'];
     openings: RoomOpening[];
+    floor_plan: FloorPlan | null;
 };
 
 function ReviewStep({
@@ -108,11 +113,17 @@ function ReviewStep({
         wall_colour: analysis.style.wall_colour,
         floor: analysis.style.floor,
         openings: analysis.style.openings,
+        floor_plan: analysis.floor_plan ?? null,
     });
     const length = Number(form.data.room_length_m) || 0;
     const width = Number(form.data.room_width_m) || 0;
     const height = Number(form.data.room_height_m) || 0;
     const errors = form.errors as Record<string, string | undefined>;
+    const hasSize = length >= 1 && width >= 1 && length <= 30 && width <= 30;
+    const planJoinsUp =
+        !hasSize ||
+        form.data.floor_plan === null ||
+        isConnected(fitPlan(form.data.floor_plan, length, width));
 
     function updateOpening(index: number, change: Partial<RoomOpening>) {
         form.setData(
@@ -192,6 +203,7 @@ function ReviewStep({
                                 floor: form.data.floor,
                                 openings: form.data.openings,
                             }}
+                            plan={form.data.floor_plan}
                             className="aspect-[4/3] w-full"
                         />
                         <figcaption className="text-xs text-umber">
@@ -278,6 +290,26 @@ function ReviewStep({
                         ))}
                     </div>
                 </section>
+
+                {hasSize && (
+                    <section className="grid gap-2">
+                        <FloorPlanGrid
+                            length={length}
+                            width={width}
+                            value={form.data.floor_plan}
+                            onChange={(plan) =>
+                                form.setData('floor_plan', plan)
+                            }
+                            error={errors.floor_plan}
+                        />
+                        {analysis.floor_plan && (
+                            <p className="text-xs text-umber">
+                                The AI thinks one corner of the room is cut out.
+                                Check it against your room.
+                            </p>
+                        )}
+                    </section>
+                )}
 
                 <section className="grid gap-3" aria-labelledby="look-heading">
                     <h2 id="look-heading" className={cn(display, 'text-2xl')}>
@@ -417,6 +449,7 @@ function ReviewStep({
                     className="w-fit"
                     isLoading={form.processing}
                     loadingLabel="Building your room…"
+                    disabled={!planJoinsUp}
                 >
                     Create my room
                 </SiteButton>

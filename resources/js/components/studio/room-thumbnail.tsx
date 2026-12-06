@@ -1,10 +1,14 @@
+import { useId } from 'react';
+import { floorRects, wallSegments } from '@/lib/floor-plan';
 import { cn } from '@/lib/utils';
-import type { DesignProject } from '@/types';
+import type { DesignProject, FloorPlan } from '@/types';
 
 type Props = {
     length: number;
     width: number;
     footprints: DesignProject['footprints'];
+    /** The room's shape, when it is not a plain rectangle. */
+    plan?: FloorPlan | null;
     className?: string;
 };
 
@@ -16,8 +20,13 @@ export default function RoomThumbnail({
     length,
     width,
     footprints,
+    plan = null,
     className,
 }: Props) {
+    const clipId = useId();
+    const floor = floorRects(plan, length, width);
+    const walls = plan ? wallSegments(plan, length, width) : [];
+    const stroke = Math.max(length, width) * 0.012;
     const pad = Math.max(length, width) * 0.12;
     const grid = Array.from(
         { length: Math.floor(length) + 1 },
@@ -35,34 +44,72 @@ export default function RoomThumbnail({
             role="img"
             aria-label={`Floor plan, ${length} by ${width} metres, ${footprints.length} pieces`}
         >
-            <rect
-                x={-length / 2}
-                y={-width / 2}
-                width={length}
-                height={width}
-                className="fill-paper stroke-espresso"
-                strokeWidth={Math.max(length, width) * 0.012}
-            />
-            {grid.map((x) => (
-                <line
-                    key={`x${x}`}
-                    x1={x}
-                    x2={x}
-                    y1={-width / 2}
-                    y2={width / 2}
-                    className="stroke-espresso/10"
-                    strokeWidth={0.015}
+            <clipPath id={clipId}>
+                {floor.map((part) => (
+                    <rect
+                        key={`${part.minX},${part.minZ}`}
+                        x={part.minX}
+                        y={part.minZ}
+                        width={part.maxX - part.minX}
+                        height={part.maxZ - part.minZ}
+                    />
+                ))}
+            </clipPath>
+            {plan ? (
+                floor.map((part) => (
+                    <rect
+                        key={`${part.minX},${part.minZ}`}
+                        x={part.minX}
+                        y={part.minZ}
+                        width={part.maxX - part.minX}
+                        height={part.maxZ - part.minZ}
+                        className="fill-paper"
+                    />
+                ))
+            ) : (
+                <rect
+                    x={-length / 2}
+                    y={-width / 2}
+                    width={length}
+                    height={width}
+                    className="fill-paper stroke-espresso"
+                    strokeWidth={stroke}
                 />
-            ))}
-            {gridZ.map((z) => (
+            )}
+            <g clipPath={`url(#${clipId})`}>
+                {grid.map((x) => (
+                    <line
+                        key={`x${x}`}
+                        x1={x}
+                        x2={x}
+                        y1={-width / 2}
+                        y2={width / 2}
+                        className="stroke-espresso/10"
+                        strokeWidth={0.015}
+                    />
+                ))}
+                {gridZ.map((z) => (
+                    <line
+                        key={`z${z}`}
+                        y1={z}
+                        y2={z}
+                        x1={-length / 2}
+                        x2={length / 2}
+                        className="stroke-espresso/10"
+                        strokeWidth={0.015}
+                    />
+                ))}
+            </g>
+            {walls.map((wall) => (
                 <line
-                    key={`z${z}`}
-                    y1={z}
-                    y2={z}
-                    x1={-length / 2}
-                    x2={length / 2}
-                    className="stroke-espresso/10"
-                    strokeWidth={0.015}
+                    key={`${wall.axis}${wall.at}${wall.from}`}
+                    x1={wall.axis === 'x' ? wall.from : wall.at}
+                    x2={wall.axis === 'x' ? wall.to : wall.at}
+                    y1={wall.axis === 'x' ? wall.at : wall.from}
+                    y2={wall.axis === 'x' ? wall.at : wall.to}
+                    className="stroke-espresso"
+                    strokeWidth={stroke}
+                    strokeLinecap="square"
                 />
             ))}
             {footprints.map((piece) => (

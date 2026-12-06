@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\FloorFinish;
 use App\Exceptions\AiServiceException;
+use App\Support\FloorPlan;
 use App\Support\RoomStyle;
 use Illuminate\Support\Str;
 
@@ -18,7 +19,7 @@ class RoomPhotoAnalyser
     public function __construct(protected GeminiService $gemini) {}
 
     /**
-     * @return array{is_room: bool, room_type: string, summary: string, length: float, width: float, height: float, style: array{wall_colour: string, floor: string, openings: list<array{type: string, wall: string, offset: float, width: float, height: float, bottom: float}>}}
+     * @return array{is_room: bool, room_type: string, summary: string, length: float, width: float, height: float, floor_plan: array{cell: float, rows: list<string>}|null, style: array{wall_colour: string, floor: string, openings: list<array{type: string, wall: string, offset: float, width: float, height: float, bottom: float}>}}
      *
      * @throws AiServiceException
      */
@@ -63,6 +64,15 @@ class RoomPhotoAnalyser
             'length' => round($length, 1),
             'width' => round($width, 1),
             'height' => round($height, 1),
+            'floor_plan' => ($answer['shape'] ?? null) === 'l_shape'
+                ? FloorPlan::withCutCorner(
+                    round($length, 1),
+                    round($width, 1),
+                    (string) ($answer['missing_corner'] ?? ''),
+                    $this->between($answer['cut_length_m'] ?? null, 0.5, $length - 0.5, $length / 2),
+                    $this->between($answer['cut_width_m'] ?? null, 0.5, $width - 0.5, $width / 2),
+                )
+                : null,
             'style' => RoomStyle::normalise([
                 'wall_colour' => $answer['wall_colour'] ?? null,
                 'floor' => $answer['floor'] ?? null,
@@ -97,6 +107,10 @@ class RoomPhotoAnalyser
         - width_m and height_m: its size.
         - bottom_m: height of its lower edge above the floor; 0 for doors.
 
+        shape: rectangle for a plain four-walled room, or l_shape when one corner of the room is missing, such as a wall that steps in to make an alcove, a corridor arm or a kitchen nook. length_m and width_m are then the full outer size. Only answer l_shape when the photo clearly shows the step in the wall; otherwise answer rectangle.
+        missing_corner (l_shape only): which corner of the outer rectangle has no floor: back_left, back_right, front_left or front_right.
+        cut_length_m and cut_width_m (l_shape only): how far the missing part reaches along the length and along the width.
+
         room_type: what the room seems to be for, such as bedroom, living room, study or empty room.
         summary: one plain sentence describing the room, such as "An empty room with light grey walls, a wood floor and one window on the right."
         If the photo does not show the inside of a room, set is_room to false.
@@ -119,6 +133,10 @@ class RoomPhotoAnalyser
                 'height_m' => ['type' => 'number'],
                 'wall_colour' => ['type' => 'string', 'description' => 'Hex colour such as #c8c6cc.'],
                 'floor' => ['type' => 'string', 'enum' => array_column(FloorFinish::cases(), 'value')],
+                'shape' => ['type' => 'string', 'enum' => ['rectangle', 'l_shape']],
+                'missing_corner' => ['type' => 'string', 'enum' => FloorPlan::CORNERS],
+                'cut_length_m' => ['type' => 'number'],
+                'cut_width_m' => ['type' => 'number'],
                 'openings' => [
                     'type' => 'array',
                     'items' => [
@@ -135,7 +153,7 @@ class RoomPhotoAnalyser
                     ],
                 ],
             ],
-            'required' => ['is_room', 'room_type', 'summary', 'length_m', 'width_m', 'height_m', 'wall_colour', 'floor', 'openings'],
+            'required' => ['is_room', 'room_type', 'summary', 'length_m', 'width_m', 'height_m', 'wall_colour', 'floor', 'shape', 'openings'],
         ];
     }
 

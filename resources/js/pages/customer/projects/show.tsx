@@ -189,10 +189,7 @@ export default function ShowProject({
     // The layout when the current drag began; null when nothing is dragged.
     const beforeDrag = useRef<PieceState[] | null>(null);
     const productsMap = useMemo(
-        () =>
-            new Map(
-                [...placedProducts, ...catalog].map((p) => [p.id, p]),
-            ),
+        () => new Map([...placedProducts, ...catalog].map((p) => [p.id, p])),
         [placedProducts, catalog],
     );
     const categories = useMemo(
@@ -222,6 +219,7 @@ export default function ShowProject({
                       width: project.room_width_m ?? 3.6,
                       height: project.room_height_m ?? 2.7,
                       style: project.room_style,
+                      plan: project.floor_plan,
                   };
 
         const editor = new EditorSceneClass(hostRef.current, spec, {
@@ -310,7 +308,15 @@ export default function ShowProject({
                 minZ < roomBounds.minZ - WALL_TOLERANCE ||
                 maxZ > roomBounds.maxZ + WALL_TOLERANCE ||
                 bottom < roomBounds.floor - WALL_TOLERANCE ||
-                top > roomBounds.ceiling + WALL_TOLERANCE
+                top > roomBounds.ceiling + WALL_TOLERANCE ||
+                // In a shaped room, standing where there is no floor.
+                (roomBounds.blocked ?? []).some(
+                    (rect) =>
+                        maxX > rect.minX + WALL_TOLERANCE &&
+                        minX < rect.maxX - WALL_TOLERANCE &&
+                        maxZ > rect.minZ + WALL_TOLERANCE &&
+                        minZ < rect.maxZ - WALL_TOLERANCE,
+                )
             ) {
                 conflictKeys.add(key);
             }
@@ -492,7 +498,9 @@ export default function ShowProject({
         remember(pieces);
         setPieces((current) =>
             current.map((piece) =>
-                piece.key === selected ? { ...piece, rotation: degrees } : piece,
+                piece.key === selected
+                    ? { ...piece, rotation: degrees }
+                    : piece,
             ),
         );
         setDirty(true);

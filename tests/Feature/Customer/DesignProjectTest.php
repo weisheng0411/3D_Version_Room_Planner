@@ -50,6 +50,40 @@ class DesignProjectTest extends TestCase
         $this->assertNull($project->room_model_path);
     }
 
+    public function test_customers_can_draw_an_l_shaped_room(): void
+    {
+        $customer = User::factory()->create();
+
+        $this->actingAs($customer)->post(route('customer.projects.store'), [
+            'name' => 'Studio',
+            'room_source' => 'dimensions',
+            'room_length_m' => '2',
+            'room_width_m' => '1.5',
+            'room_height_m' => '2.7',
+            'budget_range' => '3000_5000',
+            'floor_plan' => ['cell' => 0.5, 'rows' => ['..##', '..##', '####']],
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame(['cell' => 0.5, 'rows' => ['..##', '..##', '####']], DesignProject::sole()->floor_plan);
+    }
+
+    public function test_a_drawn_room_must_be_one_joined_up_floor(): void
+    {
+        $this->actingAs(User::factory()->create())
+            ->post(route('customer.projects.store'), [
+                'name' => 'Studio',
+                'room_source' => 'dimensions',
+                'room_length_m' => '2',
+                'room_width_m' => '1',
+                'room_height_m' => '2.7',
+                'budget_range' => '3000_5000',
+                'floor_plan' => ['rows' => ['#..#', '#..#']],
+            ])
+            ->assertSessionHasErrors('floor_plan');
+
+        $this->assertSame(0, DesignProject::count());
+    }
+
     public function test_a_room_from_dimensions_needs_a_real_size(): void
     {
         $this->actingAs(User::factory()->create())

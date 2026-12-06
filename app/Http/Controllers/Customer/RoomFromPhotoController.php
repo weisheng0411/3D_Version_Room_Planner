@@ -125,6 +125,7 @@ class RoomFromPhotoController extends Controller
                 'room_height_m' => $request->validated('room_height_m'),
                 'room_style' => $request->style(),
                 'budget_range' => $draft['budget_range'] ?? null,
+                'floor_plan' => $request->validated('floor_plan'),
             ]);
             $project->keepRoomPhoto($draft['photo_path']);
 

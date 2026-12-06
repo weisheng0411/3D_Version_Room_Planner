@@ -42,6 +42,21 @@ class RoomLayoutPlannerTest extends TestCase
         $this->assertSame(1.3, $lamp['z'], 'The lamp lines up with the back of the sofa.');
     }
 
+    public function test_nothing_stands_where_the_room_has_no_floor(): void
+    {
+        $missingBackLeft = ['x' => -1.0, 'z' => -0.75, 'rotation' => 0.0, 'length' => 2.0, 'width' => 1.5, 'category' => 'no_floor'];
+
+        $positions = (new RoomLayoutPlanner)->place(self::ROOM, [$missingBackLeft], [
+            $this->piece('storage', 1.0, 0.5, 'back_wall'),
+            $this->piece('storage', 1.0, 0.5, 'back_wall'),
+        ]);
+
+        foreach ($positions as $position) {
+            $this->assertNotNull($position);
+            $this->assertFalse($position['x'] < 0 && $position['z'] < 0, 'A piece stands in the missing corner.');
+        }
+    }
+
     public function test_nothing_overlaps_furniture_already_in_the_room_or_each_other(): void
     {
         $existing = [['x' => 0.0, 'z' => 0.0, 'rotation' => 0.0, 'length' => 1.0, 'width' => 1.0, 'category' => 'table']];

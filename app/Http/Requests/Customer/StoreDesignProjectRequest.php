@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Customer;
 
+use App\Concerns\FloorPlanRules;
 use App\Enums\DesignBudget;
 use App\Enums\RoomSource;
 use App\Models\DesignProject;
@@ -9,9 +10,12 @@ use App\Rules\GltfModel;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class StoreDesignProjectRequest extends FormRequest
 {
+    use FloorPlanRules;
+
     public function authorize(): bool
     {
         return $this->user()->can('create', DesignProject::class);
@@ -38,7 +42,16 @@ class StoreDesignProjectRequest extends FormRequest
             ],
             'budget' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999'],
             'budget_range' => ['nullable', Rule::enum(DesignBudget::class)],
+            ...$this->floorPlanRules(),
         ];
+    }
+
+    /**
+     * @return array<int, callable>
+     */
+    public function after(): array
+    {
+        return [fn (Validator $validator) => $this->checkFloorPlan($validator)];
     }
 
     /**
