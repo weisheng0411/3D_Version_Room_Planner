@@ -33,7 +33,7 @@ import BudgetPicker from '@/components/studio/budget-picker';
 import ProjectActions from '@/components/studio/project-actions';
 import ModelThumbnail from '@/components/three/model-thumbnail';
 import { formatMoney } from '@/lib/money';
-import { initialPlacement } from '@/lib/three/collision';
+import { initialPlacement, restingHeight } from '@/lib/three/collision';
 import type {
     EditorScene,
     PieceModel,
@@ -67,6 +67,17 @@ const FINE_NUDGE = 0.01;
 const TURN_STEP = 15;
 /** How many changes can be undone. */
 const UNDO_STEPS = 50;
+
+/** The tallest lamp or ornament that is stood on a desk or table rather than the floor, in metres. */
+const TABLETOP_HEIGHT = 0.6;
+
+/** Small lamps and ornaments stand on the desk or table they are moved onto. */
+function restsOnSurfaces(product: Product): boolean {
+    return (
+        ['lighting', 'decor'].includes(product.category) &&
+        product.height_m <= TABLETOP_HEIGHT
+    );
+}
 
 /** How many cheaper swaps to suggest when the room is over budget. */
 const MAX_ALTERNATIVES = 3;
@@ -182,6 +193,7 @@ export default function ShowProject({
                     width: product.width_m,
                     height: product.height_m,
                     url: product.model_url,
+                    restsOnSurfaces: restsOnSurfaces(product),
                 });
             }
         }
@@ -450,17 +462,32 @@ export default function ShowProject({
                       ]
                     : [];
             });
-            const { x, y, z } = initialPlacement(
+            // A table lamp dropped on a desk stands on it.
+            const surfaces = occupied.filter(
+                (piece) => !models.get(piece.productId)?.restsOnSurfaces,
+            );
+            const standOn = (spot: { x: number; z: number }) =>
+                model.restsOnSurfaces
+                    ? restingHeight(
+                          { ...model, ...spot, y: room.floor, rotation: 0 },
+                          surfaces,
+                          room,
+                      )
+                    : room.floor;
+            const placed = initialPlacement(
                 {
                     ...model,
                     x: at?.x ?? 0,
-                    y: room.floor,
+                    y: at ? standOn(at) : room.floor,
                     z: at?.z ?? 0,
                     rotation: 0,
                 },
                 room,
                 occupied,
             );
+            const { x, z } = placed;
+            // Moved to a free spot, it stands on whatever is there instead.
+            const y = standOn(placed);
 
             return [
                 ...current,
@@ -503,7 +530,11 @@ export default function ShowProject({
         if (product) {
             addFromCatalog(
                 product,
-                scene?.floorPointAt(event.clientX, event.clientY) ?? null,
+                scene?.placePointAt(
+                    event.clientX,
+                    event.clientY,
+                    restsOnSurfaces(product),
+                ) ?? null,
             );
         }
     }

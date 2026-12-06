@@ -335,3 +335,44 @@ export function findFreeSpot(
 
     return clampInside({ ...piece, x: centre.x, z: centre.z }, room);
 }
+
+/** The highest top a small piece may be stood on, such as a desk or a chest, in metres. */
+export const HIGHEST_SURFACE = 1.3;
+
+/** Whether a point on the floor plan lies within a piece's footprint. */
+function covers(piece: Placement, point: Point): boolean {
+    const angle = (piece.rotation * Math.PI) / 180;
+    const dx = point.x - piece.x;
+    const dz = point.z - piece.z;
+    // Undo the piece's turn (see corners) to measure in its own axes.
+    const along = dx * Math.cos(angle) - dz * Math.sin(angle);
+    const across = dx * Math.sin(angle) + dz * Math.cos(angle);
+
+    return (
+        Math.abs(along) <= piece.length / 2 &&
+        Math.abs(across) <= piece.width / 2
+    );
+}
+
+/**
+ * Where a small piece, such as a table lamp, comes to rest: on top of the
+ * piece under its centre, such as a desk or a bedside table, when that top
+ * is low enough to stand things on and the piece still fits under the
+ * ceiling; otherwise on the floor.
+ */
+export function restingHeight(
+    piece: Placement,
+    surfaces: Placement[],
+    room: RoomBounds,
+): number {
+    const tops = surfaces
+        .filter((surface) => covers(surface, piece))
+        .map((surface) => surface.y + surface.height)
+        .filter(
+            (top) =>
+                top <= room.floor + HIGHEST_SURFACE &&
+                top + piece.height <= room.ceiling + TOUCHING,
+        );
+
+    return Math.max(room.floor, ...tops);
+}

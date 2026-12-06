@@ -11,14 +11,14 @@ export type Product = {
     category: string;
     category_label: string;
     price: number;
-    condition: "new" | "second_hand";
+    condition: 'new' | 'second_hand';
     condition_label: string;
     is_second_hand: boolean;
     length_m: number;
     width_m: number;
     height_m: number;
     defect_notes: string | null;
-    status: "draft" | "published";
+    status: 'draft' | 'published';
     is_sample: boolean;
     photo_url: string | null;
     model_url: string | null;
@@ -43,8 +43,8 @@ export type Footprint = {
 
 /** A window or door, centred `offset` metres along its wall (x for back/front, z for left/right). */
 export type RoomOpening = {
-    type: "window" | "door";
-    wall: "back" | "front" | "left" | "right";
+    type: 'window' | 'door';
+    wall: 'back' | 'front' | 'left' | 'right';
     offset: number;
     width: number;
     height: number;
@@ -65,7 +65,7 @@ export type FloorPlan = {
  * (back and front walls) or +z (left and right walls).
  */
 export type WallStripe = {
-    wall: RoomOpening["wall"];
+    wall: RoomOpening['wall'];
     colour: string;
     offset: number;
     height: number;
@@ -77,17 +77,17 @@ export type RoomStyle = {
     /** The main wall colour; also used for a wall without its own colour. */
     wall_colour: string;
     /** Each wall's own colour; rooms made before walls had their own colour do not have it. */
-    wall_colours?: Record<RoomOpening["wall"], string>;
+    wall_colours?: Record<RoomOpening['wall'], string>;
     /** Stripes painted across the walls; older rooms do not have them. */
     wall_stripes?: WallStripe[];
-    floor: "light_wood" | "dark_wood" | "tile" | "concrete" | "carpet";
+    floor: 'light_wood' | 'dark_wood' | 'tile' | 'concrete' | 'carpet';
     openings: RoomOpening[];
 };
 
 export type DesignProject = {
     id: number;
     name: string;
-    room_source: "dimensions" | "upload" | "photo";
+    room_source: 'dimensions' | 'upload' | 'photo';
     room_source_label: string;
     room_model_url: string | null;
     room_length_m: number | null;
@@ -105,7 +105,7 @@ export type DesignProject = {
     /** The most the range allows, or null for "RM5,000+" and "No Limit". */
     budget_limit: number | null;
     thumbnail_url: string | null;
-    status: "empty" | "needs_attention" | "all_fits";
+    status: 'empty' | 'needs_attention' | 'all_fits';
     status_label: string;
     items_count: number;
     total_price: number;

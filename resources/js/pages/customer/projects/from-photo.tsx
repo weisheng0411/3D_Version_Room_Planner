@@ -1,4 +1,4 @@
-import { Head, Link, useForm } from "@inertiajs/react";
+import { Head, Link, useForm } from '@inertiajs/react';
 import {
     ArrowLeft,
     DoorOpen,
@@ -7,24 +7,24 @@ import {
     Sparkles,
     SquareDashed,
     Trash2,
-} from "lucide-react";
-import type { FormEvent, MouseEvent } from "react";
-import { useState } from "react";
-import { SiteButton } from "@/components/site/site-button";
+} from 'lucide-react';
+import type { FormEvent, MouseEvent } from 'react';
+import { useState } from 'react';
+import { SiteButton } from '@/components/site/site-button';
 import {
     FieldError,
     SelectField,
     TextField,
-} from "@/components/site/site-field";
-import { display } from "@/components/site/site-text";
-import PageHeader from "@/components/studio/page-header";
-import FloorPlanGrid from "@/components/studio/floor-plan-grid";
-import RoomPreview from "@/components/studio/room-preview";
-import { fitPlan, isConnected } from "@/lib/floor-plan";
-import { cn } from "@/lib/utils";
-import { create as createProject } from "@/routes/customer/projects";
-import { store } from "@/routes/customer/projects/from-photo";
-import type { FloorPlan, RoomOpening, RoomStyle, WallStripe } from "@/types";
+} from '@/components/site/site-field';
+import { display } from '@/components/site/site-text';
+import PageHeader from '@/components/studio/page-header';
+import FloorPlanGrid from '@/components/studio/floor-plan-grid';
+import RoomPreview from '@/components/studio/room-preview';
+import { fitPlan, isConnected } from '@/lib/floor-plan';
+import { cn } from '@/lib/utils';
+import { create as createProject } from '@/routes/customer/projects';
+import { store } from '@/routes/customer/projects/from-photo';
+import type { FloorPlan, RoomOpening, RoomStyle, WallStripe } from '@/types';
 
 type Draft = {
     id: string;
@@ -44,14 +44,14 @@ type Draft = {
 
 type Props = {
     draft: Draft;
-    floors: { value: RoomStyle["floor"]; label: string }[];
+    floors: { value: RoomStyle['floor']; label: string }[];
 };
 
-const walls: { value: RoomOpening["wall"]; label: string }[] = [
-    { value: "back", label: "Far wall (facing the camera)" },
-    { value: "left", label: "Left wall" },
-    { value: "right", label: "Right wall" },
-    { value: "front", label: "Wall behind the camera" },
+const walls: { value: RoomOpening['wall']; label: string }[] = [
+    { value: 'back', label: 'Far wall (facing the camera)' },
+    { value: 'left', label: 'Left wall' },
+    { value: 'right', label: 'Right wall' },
+    { value: 'front', label: 'Wall behind the camera' },
 ];
 
 /**
@@ -71,7 +71,7 @@ export default function RoomFromPhoto({ draft, floors }: Props) {
                     before={
                         <Link
                             href={createProject({
-                                query: { source: "photo" },
+                                query: { source: 'photo' },
                             })}
                             className="inline-flex items-center gap-1.5 text-sm text-umber hover:text-espresso"
                         >
@@ -93,9 +93,9 @@ type RoomForm = {
     room_width_m: string;
     room_height_m: string;
     wall_colour: string;
-    wall_colours: Record<RoomOpening["wall"], string>;
+    wall_colours: Record<RoomOpening['wall'], string>;
     wall_stripes: WallStripe[];
-    floor: RoomStyle["floor"];
+    floor: RoomStyle['floor'];
     openings: RoomOpening[];
     floor_plan: FloorPlan | null;
 };
@@ -104,7 +104,7 @@ type RoomForm = {
 const MAX_STRIPES = 8;
 
 /** What a click on the photo picks the colour for: a wall, or a stripe by its number. */
-type PickTarget = RoomOpening["wall"] | number;
+type PickTarget = RoomOpening['wall'] | number;
 
 /** How far around the clicked point the photo is averaged, in screen pixels. */
 const SAMPLE_RADIUS = 6;
@@ -128,10 +128,10 @@ function colourAt(event: MouseEvent<HTMLImageElement>): string | null {
     const y = (event.clientY - box.top - top) / scale;
     const radius = Math.max(1, Math.round(SAMPLE_RADIUS / scale));
     const size = radius * 2 + 1;
-    const canvas = document.createElement("canvas");
+    const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
-    const context = canvas.getContext("2d", { willReadFrequently: true });
+    const context = canvas.getContext('2d', { willReadFrequently: true });
 
     if (!context) {
         return null;
@@ -177,9 +177,9 @@ function colourAt(event: MouseEvent<HTMLImageElement>): string | null {
         .map((total) =>
             Math.round(total / count)
                 .toString(16)
-                .padStart(2, "0"),
+                .padStart(2, '0'),
         )
-        .join("")}`;
+        .join('')}`;
 }
 
 function ReviewStep({
@@ -187,7 +187,7 @@ function ReviewStep({
     floors,
 }: {
     draft: Draft;
-    floors: Props["floors"];
+    floors: Props['floors'];
 }) {
     const { analysis } = draft;
     const form = useForm<RoomForm>({
@@ -220,12 +220,12 @@ function ReviewStep({
     // The wall whose colour is being picked from the photo, if any.
     const [picking, setPicking] = useState<PickTarget | null>(null);
 
-    function setWallColour(wall: RoomOpening["wall"], colour: string) {
+    function setWallColour(wall: RoomOpening['wall'], colour: string) {
         form.setData((data) => ({
             ...data,
             wall_colours: { ...data.wall_colours, [wall]: colour },
             // The far wall is the main colour of the room.
-            wall_colour: wall === "back" ? colour : data.wall_colour,
+            wall_colour: wall === 'back' ? colour : data.wall_colour,
         }));
     }
 
@@ -240,7 +240,7 @@ function ReviewStep({
         if (colour === null) {
             // Leave picking on, so the customer can click again.
             return;
-        } else if (typeof picking === "number") {
+        } else if (typeof picking === 'number') {
             updateStripe(picking, { colour });
         } else {
             setWallColour(picking, colour);
@@ -259,11 +259,11 @@ function ReviewStep({
     }
 
     function addStripe() {
-        form.setData("wall_stripes", [
+        form.setData('wall_stripes', [
             ...form.data.wall_stripes,
             {
-                wall: "back",
-                colour: "#e0a030",
+                wall: 'back',
+                colour: '#e0a030',
                 offset: 0,
                 height: Math.round((height / 2) * 100) / 100,
                 angle: 30,
@@ -275,14 +275,14 @@ function ReviewStep({
     function removeStripe(index: number) {
         setPicking(null);
         form.setData(
-            "wall_stripes",
+            'wall_stripes',
             form.data.wall_stripes.filter((_, current) => current !== index),
         );
     }
 
     function updateOpening(index: number, change: Partial<RoomOpening>) {
         form.setData(
-            "openings",
+            'openings',
             form.data.openings.map((opening, current) =>
                 current === index ? fit({ ...opening, ...change }) : opening,
             ),
@@ -291,7 +291,7 @@ function ReviewStep({
 
     /** Keep an opening inside its wall when the wall or its width changes. */
     function fit(opening: RoomOpening): RoomOpening {
-        const wallLength = ["back", "front"].includes(opening.wall)
+        const wallLength = ['back', 'front'].includes(opening.wall)
             ? length
             : width;
         const reach = Math.max(0, wallLength / 2 - opening.width / 2 - 0.05);
@@ -302,13 +302,13 @@ function ReviewStep({
         };
     }
 
-    function addOpening(type: RoomOpening["type"]) {
-        form.setData("openings", [
+    function addOpening(type: RoomOpening['type']) {
+        form.setData('openings', [
             ...form.data.openings,
-            type === "door"
+            type === 'door'
                 ? {
                       type,
-                      wall: "left",
+                      wall: 'left',
                       offset: 0,
                       width: 0.9,
                       height: 2.1,
@@ -316,7 +316,7 @@ function ReviewStep({
                   }
                 : {
                       type,
-                      wall: "back",
+                      wall: 'back',
                       offset: 0,
                       width: 1.2,
                       height: 1.2,
@@ -344,24 +344,24 @@ function ReviewStep({
                             alt="Your room photo"
                             onClick={pickFromPhoto}
                             className={cn(
-                                "aspect-[4/3] w-full rounded-[6px] object-cover ring-1 ring-hairline",
+                                'aspect-[4/3] w-full rounded-[6px] object-cover ring-1 ring-hairline',
                                 picking !== null &&
-                                    "cursor-crosshair ring-2 ring-brand",
+                                    'cursor-crosshair ring-2 ring-brand',
                             )}
                             data-test="room-photo"
                         />
                         <figcaption
                             className={cn(
-                                "text-xs",
+                                'text-xs',
                                 picking
-                                    ? "font-medium text-brand"
-                                    : "text-umber",
+                                    ? 'font-medium text-brand'
+                                    : 'text-umber',
                             )}
                             aria-live="polite"
                         >
                             {picking === null
-                                ? "Your photo"
-                                : typeof picking === "number"
+                                ? 'Your photo'
+                                : typeof picking === 'number'
                                   ? `Click stripe ${picking + 1} in your photo`
                                   : `Click the ${walls.find((wall) => wall.value === picking)?.label.toLowerCase()} in your photo`}
                         </figcaption>
@@ -403,7 +403,7 @@ function ReviewStep({
                     label="Project name"
                     value={form.data.name}
                     onChange={(event) =>
-                        form.setData("name", event.target.value)
+                        form.setData('name', event.target.value)
                     }
                     error={form.errors.name}
                     required
@@ -413,7 +413,7 @@ function ReviewStep({
                     <div className="grid gap-1">
                         <h2
                             id="size-heading"
-                            className={cn(display, "text-2xl")}
+                            className={cn(display, 'text-2xl')}
                         >
                             Room size
                         </h2>
@@ -427,19 +427,19 @@ function ReviewStep({
                         {(
                             [
                                 [
-                                    "room_length_m",
-                                    "Length (m)",
-                                    "Along the far wall",
+                                    'room_length_m',
+                                    'Length (m)',
+                                    'Along the far wall',
                                 ],
                                 [
-                                    "room_width_m",
-                                    "Width (m)",
-                                    "Camera to far wall",
+                                    'room_width_m',
+                                    'Width (m)',
+                                    'Camera to far wall',
                                 ],
                                 [
-                                    "room_height_m",
-                                    "Height (m)",
-                                    "Floor to ceiling",
+                                    'room_height_m',
+                                    'Height (m)',
+                                    'Floor to ceiling',
                                 ],
                             ] as const
                         ).map(([field, label, hint]) => (
@@ -473,7 +473,7 @@ function ReviewStep({
                             width={width}
                             value={form.data.floor_plan}
                             onChange={(plan) =>
-                                form.setData("floor_plan", plan)
+                                form.setData('floor_plan', plan)
                             }
                             error={errors.floor_plan}
                         />
@@ -487,7 +487,7 @@ function ReviewStep({
                 )}
 
                 <section className="grid gap-3" aria-labelledby="look-heading">
-                    <h2 id="look-heading" className={cn(display, "text-2xl")}>
+                    <h2 id="look-heading" className={cn(display, 'text-2xl')}>
                         Walls and floor
                     </h2>
                     <p className="text-sm text-umber">
@@ -535,10 +535,10 @@ function ReviewStep({
                                         )
                                     }
                                     className={cn(
-                                        "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:outline-none",
+                                        'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:outline-none',
                                         picking === wall.value
-                                            ? "bg-brand text-paper"
-                                            : "bg-paper text-espresso ring-1 ring-hairline ring-inset hover:bg-espresso/[0.06]",
+                                            ? 'bg-brand text-paper'
+                                            : 'bg-paper text-espresso ring-1 ring-hairline ring-inset hover:bg-espresso/[0.06]',
                                     )}
                                     data-test={`pick-${wall.value}`}
                                 >
@@ -547,8 +547,8 @@ function ReviewStep({
                                         aria-hidden="true"
                                     />
                                     {picking === wall.value
-                                        ? "Click the photo"
-                                        : "Pick from photo"}
+                                        ? 'Click the photo'
+                                        : 'Pick from photo'}
                                 </button>
                             </li>
                         ))}
@@ -580,13 +580,13 @@ function ReviewStep({
                                         type="button"
                                         aria-pressed={isChosen}
                                         onClick={() =>
-                                            form.setData("floor", floor.value)
+                                            form.setData('floor', floor.value)
                                         }
                                         className={cn(
-                                            "h-10 rounded-full px-4 text-sm transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:outline-none",
+                                            'h-10 rounded-full px-4 text-sm transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:outline-none',
                                             isChosen
-                                                ? "bg-espresso text-paper"
-                                                : "bg-paper text-espresso ring-1 ring-hairline ring-inset hover:bg-espresso/[0.06]",
+                                                ? 'bg-espresso text-paper'
+                                                : 'bg-paper text-espresso ring-1 ring-hairline ring-inset hover:bg-espresso/[0.06]',
                                         )}
                                     >
                                         {floor.label}
@@ -604,7 +604,7 @@ function ReviewStep({
                     <div className="flex flex-wrap items-end justify-between gap-3">
                         <h2
                             id="stripes-heading"
-                            className={cn(display, "text-2xl")}
+                            className={cn(display, 'text-2xl')}
                         >
                             Stripes on the walls
                         </h2>
@@ -633,7 +633,7 @@ function ReviewStep({
                                     index={index}
                                     stripe={stripe}
                                     wallLength={
-                                        ["back", "front"].includes(stripe.wall)
+                                        ['back', 'front'].includes(stripe.wall)
                                             ? length
                                             : width
                                     }
@@ -668,14 +668,14 @@ function ReviewStep({
                     <div className="flex flex-wrap items-end justify-between gap-3">
                         <h2
                             id="openings-heading"
-                            className={cn(display, "text-2xl")}
+                            className={cn(display, 'text-2xl')}
                         >
                             Windows and doors
                         </h2>
                         <div className="flex gap-2">
                             <SiteButton
                                 variant="outline"
-                                onClick={() => addOpening("window")}
+                                onClick={() => addOpening('window')}
                                 disabled={form.data.openings.length >= 8}
                             >
                                 <Plus className="size-4" aria-hidden="true" />
@@ -683,7 +683,7 @@ function ReviewStep({
                             </SiteButton>
                             <SiteButton
                                 variant="outline"
-                                onClick={() => addOpening("door")}
+                                onClick={() => addOpening('door')}
                                 disabled={form.data.openings.length >= 8}
                             >
                                 <Plus className="size-4" aria-hidden="true" />
@@ -704,7 +704,7 @@ function ReviewStep({
                                     index={index}
                                     opening={opening}
                                     wallLength={
-                                        ["back", "front"].includes(opening.wall)
+                                        ['back', 'front'].includes(opening.wall)
                                             ? length
                                             : width
                                     }
@@ -720,7 +720,7 @@ function ReviewStep({
                                     }
                                     onRemove={() =>
                                         form.setData(
-                                            "openings",
+                                            'openings',
                                             form.data.openings.filter(
                                                 (_, current) =>
                                                     current !== index,
@@ -764,7 +764,7 @@ function OpeningRow({
     onChange: (change: Partial<RoomOpening>) => void;
     onRemove: () => void;
 }) {
-    const isDoor = opening.type === "door";
+    const isDoor = opening.type === 'door';
     const reach = Math.max(0, wallLength / 2 - opening.width / 2 - 0.05);
     const Icon = isDoor ? DoorOpen : SquareDashed;
     const id = `opening-${index}`;
@@ -774,13 +774,13 @@ function OpeningRow({
             <div className="flex items-center justify-between gap-3">
                 <p className="flex items-center gap-2 font-medium">
                     <Icon className="size-4 text-umber" aria-hidden="true" />
-                    {isDoor ? "Door" : "Window"} {index + 1}
+                    {isDoor ? 'Door' : 'Window'} {index + 1}
                 </p>
                 <button
                     type="button"
                     onClick={onRemove}
                     className="grid size-9 place-items-center rounded-[6px] text-umber hover:bg-espresso/[0.06] hover:text-espresso"
-                    aria-label={`Remove ${isDoor ? "door" : "window"} ${index + 1}`}
+                    aria-label={`Remove ${isDoor ? 'door' : 'window'} ${index + 1}`}
                 >
                     <Trash2 className="size-4" aria-hidden="true" />
                 </button>
@@ -791,7 +791,7 @@ function OpeningRow({
                 value={opening.wall}
                 onChange={(event) =>
                     onChange({
-                        wall: event.target.value as RoomOpening["wall"],
+                        wall: event.target.value as RoomOpening['wall'],
                     })
                 }
                 options={walls}
@@ -816,8 +816,8 @@ function OpeningRow({
             </label>
             <div
                 className={cn(
-                    "grid gap-3",
-                    isDoor ? "grid-cols-2" : "grid-cols-3",
+                    'grid gap-3',
+                    isDoor ? 'grid-cols-2' : 'grid-cols-3',
                 )}
             >
                 <TextField
@@ -890,7 +890,7 @@ function StripeRow({
     const id = `stripe-${index}`;
     const reach = Math.max(0, wallLength / 2);
     const sliders: {
-        field: "offset" | "height" | "angle" | "thickness";
+        field: 'offset' | 'height' | 'angle' | 'thickness';
         label: string;
         min: number;
         max: number;
@@ -898,32 +898,32 @@ function StripeRow({
         shown: string;
     }[] = [
         {
-            field: "offset",
-            label: "Position along the wall",
+            field: 'offset',
+            label: 'Position along the wall',
             min: -reach,
             max: reach,
             step: 0.05,
             shown: `${stripe.offset.toFixed(2)} m`,
         },
         {
-            field: "height",
-            label: "Height",
+            field: 'height',
+            label: 'Height',
             min: 0,
             max: roomHeight,
             step: 0.05,
             shown: `${stripe.height.toFixed(2)} m`,
         },
         {
-            field: "angle",
-            label: "Tilt",
+            field: 'angle',
+            label: 'Tilt',
             min: -90,
             max: 90,
             step: 1,
             shown: `${Math.round(stripe.angle)}°`,
         },
         {
-            field: "thickness",
-            label: "Width",
+            field: 'thickness',
+            label: 'Width',
             min: 0.02,
             max: 1,
             step: 0.01,
@@ -958,7 +958,7 @@ function StripeRow({
                     value={stripe.wall}
                     onChange={(event) =>
                         onChange({
-                            wall: event.target.value as WallStripe["wall"],
+                            wall: event.target.value as WallStripe['wall'],
                             offset: 0,
                         })
                     }
@@ -986,15 +986,15 @@ function StripeRow({
                             aria-pressed={isPicking}
                             onClick={onPick}
                             className={cn(
-                                "inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:outline-none",
+                                'inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:outline-none',
                                 isPicking
-                                    ? "bg-brand text-paper"
-                                    : "bg-paper text-espresso ring-1 ring-hairline ring-inset hover:bg-espresso/[0.06]",
+                                    ? 'bg-brand text-paper'
+                                    : 'bg-paper text-espresso ring-1 ring-hairline ring-inset hover:bg-espresso/[0.06]',
                             )}
                             data-test={`pick-stripe-${index}`}
                         >
                             <Pipette className="size-3.5" aria-hidden="true" />
-                            {isPicking ? "Click the photo" : "Pick from photo"}
+                            {isPicking ? 'Click the photo' : 'Pick from photo'}
                         </button>
                     </div>
                 </div>
