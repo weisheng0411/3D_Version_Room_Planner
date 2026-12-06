@@ -16,6 +16,7 @@ import FormStepper, {
 } from '@/components/provider/form-stepper';
 import type { FormStep } from '@/components/provider/form-stepper';
 import ModelFromPhoto from '@/components/provider/model-from-photo';
+import type { PhotoDetails } from '@/components/provider/photo-details';
 import ModelSizeHelper from '@/components/provider/model-size-helper';
 import StepBadge from '@/components/provider/step-badge';
 import { SiteButton } from '@/components/site/site-button';
@@ -172,6 +173,37 @@ export default function ProductForm({
         if (!form.data.photo && !product?.photo_url) {
             form.setData((data) => ({ ...data, photo }));
         }
+    }
+
+    /**
+     * Gemini's draft of the listing, read from the same photo: fills in the
+     * details and size, and the photo becomes the product photo if needed.
+     */
+    function useDetailsFromPhoto(details: PhotoDetails, photo: File) {
+        const filled = {
+            name: details.name,
+            category: details.category,
+            description: details.description,
+            length_m: details.length_m.toFixed(2),
+            width_m: details.width_m.toFixed(2),
+            height_m: details.height_m.toFixed(2),
+        };
+        const fields = Object.entries(filled)
+            .filter(([, value]) => value !== '')
+            .map(([field]) => field as keyof ProductFormData);
+
+        form.setData((data) => ({
+            ...data,
+            ...Object.fromEntries(
+                fields.map((field) => [
+                    field,
+                    filled[field as keyof typeof filled],
+                ]),
+            ),
+            photo: data.photo ?? (product?.photo_url ? null : photo),
+        }));
+        form.clearErrors(...fields);
+        fields.forEach((field) => flagged.current.delete(field));
     }
 
     function chooseModel(files: File[]) {
@@ -776,7 +808,7 @@ export default function ProductForm({
                         </div>
                         <p className="text-xs text-umber">
                             {modelSource === 'photo'
-                                ? 'No 3D model? Modly turns one photo of the piece into one.'
+                                ? 'No 3D model? Modly turns one photo of the piece into one, and Gemini drafts its details.'
                                 : 'Already have one? Upload it as .glb, or .gltf with embedded data.'}
                         </p>
                     </div>
@@ -785,6 +817,8 @@ export default function ProductForm({
                         <ModelFromPhoto
                             disabled={form.processing}
                             onModel={useGeneratedModel}
+                            categories={categories}
+                            onDetails={useDetailsFromPhoto}
                         />
                     </div>
 

@@ -15,6 +15,7 @@ use App\Http\Controllers\PrivateMediaController;
 use App\Http\Controllers\Provider\DashboardController as ProviderDashboardController;
 use App\Http\Controllers\Provider\ModelGenerationController;
 use App\Http\Controllers\Provider\ProductController;
+use App\Http\Controllers\Provider\ProductPhotoAnalysisController;
 use App\Http\Controllers\Provider\ProductPublicationController;
 use App\Http\Controllers\PublicMediaController;
 use Illuminate\Support\Facades\Route;
@@ -62,6 +63,11 @@ Route::middleware(['auth'])->group(function () {
             ->name('model-generations.store');
         Route::get('model-generations/{job}', [ModelGenerationController::class, 'show'])->name('model-generations.show');
         Route::get('model-generations/{job}/model', [ModelGenerationController::class, 'model'])->name('model-generations.model');
+
+        // Gemini: a product photo drafts the listing's details
+        Route::post('product-photo-analyses', ProductPhotoAnalysisController::class)
+            ->middleware('throttle:10,1')
+            ->name('product-photo-analyses.store');
     });
 });
 

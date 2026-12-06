@@ -16,7 +16,7 @@ const NEEDS = [
     {
         icon: Box,
         title: 'A photo of it, or its 3D model',
-        text: 'Modly turns one photo into a 3D model for you.',
+        text: 'Modly makes the 3D model from one photo, and Gemini drafts the details.',
     },
     {
         icon: Ruler,

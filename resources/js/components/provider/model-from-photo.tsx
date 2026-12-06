@@ -1,9 +1,16 @@
 import { CircleCheck, ImageIcon, RefreshCw, Sparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import FileDrop from '@/components/provider/file-drop';
+import {
+    PhotoDetailsCard,
+    usePhotoDetails,
+} from '@/components/provider/photo-details';
+import type { PhotoDetails } from '@/components/provider/photo-details';
 import { SiteButton } from '@/components/site/site-button';
+import { readMessage, xsrfToken } from '@/lib/json-request';
 import { cn } from '@/lib/utils';
 import { show, store } from '@/routes/provider/model-generations';
+import type { Option } from '@/types';
 
 /** How often to ask Modly how the job is going. */
 const POLL_MS = 3000;
@@ -24,38 +31,28 @@ type JobStatus = {
     model_url: string | null;
 };
 
-/** Laravel's CSRF cookie, sent back as a header on JSON requests. */
-function xsrfToken(): string {
-    const match = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/);
-
-    return match ? decodeURIComponent(match[1]) : '';
-}
-
-async function readMessage(response: Response, fallback: string) {
-    try {
-        const body = await response.json();
-
-        return (
-            body?.errors?.image?.[0] ??
-            (typeof body?.message === 'string' ? body.message : fallback)
-        );
-    } catch {
-        return fallback;
-    }
-}
-
 type Props = {
     disabled?: boolean;
     /** The finished model as a .glb file, and the photo it was made from. */
     onModel: (model: File, photo: File) => void;
+    categories: Option[];
+    /** Gemini's drafted listing, once the provider chooses to use it. */
+    onDetails: (details: PhotoDetails, photo: File) => void;
 };
 
 /**
- * Turn one photo of the piece into its 3D model with Modly. Generation runs
- * on the Modly server for a few minutes; this shows its progress and hands
- * the finished .glb to the form as if it had been uploaded.
+ * Turn one photo of the piece into its 3D model with Modly, while Gemini
+ * reads the same photo to draft the listing. Generation runs on the Modly
+ * server for a few minutes; this shows its progress and hands the finished
+ * .glb to the form as if it had been uploaded.
  */
-export default function ModelFromPhoto({ disabled = false, onModel }: Props) {
+export default function ModelFromPhoto({
+    disabled = false,
+    onModel,
+    categories,
+    onDetails,
+}: Props) {
+    const photoDetails = usePhotoDetails();
     const [photo, setPhoto] = useState<File | null>(null);
     const [phase, setPhase] = useState<Phase>({ name: 'idle' });
     const timer = useRef<number | undefined>(undefined);
@@ -188,6 +185,11 @@ export default function ModelFromPhoto({ disabled = false, onModel }: Props) {
         }
 
         setPhase({ name: 'starting' });
+
+        if (!['ready', 'applied'].includes(photoDetails.reading.name)) {
+            void photoDetails.read(photo);
+        }
+
         const body = new FormData();
         body.append('image', photo);
 
@@ -244,6 +246,19 @@ export default function ModelFromPhoto({ disabled = false, onModel }: Props) {
 
         setPhoto(file);
         setPhase({ name: 'idle' });
+        photoDetails.reset();
+    }
+
+    function applyDetails() {
+        if (photoDetails.reading.name !== 'ready' || !photo) {
+            return;
+        }
+
+        onDetails(photoDetails.reading.details, photo);
+        photoDetails.setReading({
+            name: 'applied',
+            details: photoDetails.reading.details,
+        });
     }
 
     const progress =
@@ -298,6 +313,7 @@ export default function ModelFromPhoto({ disabled = false, onModel }: Props) {
                                 onClick={() => {
                                     setPhoto(null);
                                     setPhase({ name: 'idle' });
+                                    photoDetails.reset();
                                 }}
                                 aria-label="Choose a different photo"
                                 className="grid size-9 shrink-0 place-items-center rounded-[6px] text-umber hover:bg-espresso/[0.06] hover:text-espresso"
@@ -351,6 +367,14 @@ export default function ModelFromPhoto({ disabled = false, onModel }: Props) {
                         </div>
                     )}
 
+                    {phase.name === 'idle' && (
+                        <p className="text-xs text-umber">
+                            Modly builds the 3D shape. Gemini reads the same
+                            photo and drafts the name, type, description and
+                            size for you.
+                        </p>
+                    )}
+
                     {phase.name === 'done' ? (
                         <p className="flex items-center gap-2 text-sm text-brand-strong">
                             <CircleCheck
@@ -388,6 +412,13 @@ export default function ModelFromPhoto({ disabled = false, onModel }: Props) {
                     )}
                 </div>
             )}
+
+            <PhotoDetailsCard
+                reading={photoDetails.reading}
+                categories={categories}
+                onApply={applyDetails}
+                onRetry={() => photo && photoDetails.read(photo)}
+            />
 
             {phase.name === 'failed' && (
                 <p
