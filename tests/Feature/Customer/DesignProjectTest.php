@@ -230,6 +230,26 @@ class DesignProjectTest extends TestCase
                 ->where('project.budget_limit', 3000));
     }
 
+    public function test_budgets_go_up_to_one_hundred_thousand_cheapest_first(): void
+    {
+        $project = DesignProject::factory()->create(['budget_range' => DesignBudget::FiftyToHundredThousand]);
+
+        $this->actingAs($project->customer)
+            ->get(route('customer.projects.show', $project))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('designChoices.budgets', [
+                    ['value' => 'under_1000', 'label' => 'Below RM1,000'],
+                    ['value' => '1000_3000', 'label' => 'RM1,000–RM3,000'],
+                    ['value' => '3000_5000', 'label' => 'RM3,000–RM5,000'],
+                    ['value' => '5000_10000', 'label' => 'RM5,000–RM10,000'],
+                    ['value' => '10000_20000', 'label' => 'RM10,000–RM20,000'],
+                    ['value' => '20000_50000', 'label' => 'RM20,000–RM50,000'],
+                    ['value' => '50000_100000', 'label' => 'RM50,000–RM100,000'],
+                    ['value' => 'no_limit', 'label' => 'No Limit'],
+                ])
+                ->where('project.budget_limit', 100000));
+    }
+
     public function test_only_the_offered_budget_ranges_are_accepted(): void
     {
         $project = DesignProject::factory()->create();

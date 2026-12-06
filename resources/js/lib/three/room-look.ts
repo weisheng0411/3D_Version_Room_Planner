@@ -8,7 +8,7 @@ import {
     RepeatWrapping,
     SRGBColorSpace,
 } from 'three';
-import type { RoomOpening, RoomStyle } from '@/types';
+import type { RoomOpening, RoomStyle, WallStripe } from '@/types';
 
 /**
  * The look of a room built from a photo: a floor texture for its finish,
@@ -35,6 +35,75 @@ export const FLOOR_COLOURS: Record<Finish, string> = {
     concrete: '#b8b4ad',
     carpet: '#cbbfae',
 };
+
+/** The most texture pixels drawn per metre of wall, and in all along one side. */
+const WALL_PIXELS_PER_METRE = 200;
+const WALL_MAX_PIXELS = 2048;
+
+/**
+ * The inside face of a wall in its colour with its stripes painted on.
+ * The texture runs along the wall's axis from its negative end; `mirrored`
+ * turns it round for faces whose texture runs the other way.
+ */
+export function stripedWallMaterial(
+    colour: string,
+    stripes: WallStripe[],
+    along: number,
+    height: number,
+    mirrored: boolean,
+): MeshStandardMaterial {
+    const material = new MeshStandardMaterial({
+        color: colour,
+        roughness: 0.95,
+    });
+    const scale = Math.min(
+        WALL_PIXELS_PER_METRE,
+        WALL_MAX_PIXELS / Math.max(along, height),
+    );
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.ceil(along * scale));
+    canvas.height = Math.max(1, Math.ceil(height * scale));
+    const context = canvas.getContext('2d');
+
+    if (!context) {
+        return material;
+    }
+
+    context.fillStyle = colour;
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    const reach = Math.hypot(canvas.width, canvas.height);
+
+    for (const stripe of stripes) {
+        const x = (stripe.offset + along / 2) * scale;
+        // The canvas is drawn top down; the top is the ceiling.
+        const y = (height - stripe.height) * scale;
+        const turn = (stripe.angle * Math.PI) / 180;
+        const dx = Math.cos(turn) * reach;
+        const dy = -Math.sin(turn) * reach;
+
+        context.strokeStyle = stripe.colour;
+        context.lineWidth = stripe.thickness * scale;
+        context.lineCap = 'butt';
+        context.beginPath();
+        context.moveTo(x - dx, y - dy);
+        context.lineTo(x + dx, y + dy);
+        context.stroke();
+    }
+
+    const texture = new CanvasTexture(canvas);
+    texture.colorSpace = SRGBColorSpace;
+    texture.anisotropy = 4;
+
+    if (mirrored) {
+        texture.repeat.x = -1;
+        texture.offset.x = 1;
+    }
+
+    material.color.set('#ffffff');
+    material.map = texture;
+
+    return material;
+}
 
 /** A floor material for the finish, repeated to the room's real size. */
 export function floorMaterial(

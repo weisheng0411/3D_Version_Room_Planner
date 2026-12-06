@@ -55,6 +55,11 @@ class RoomFromPhotoTest extends TestCase
                 ->where('draft.analysis.length', 4.5)
                 ->where('draft.analysis.width', 5)
                 ->where('draft.analysis.style.wall_colour', '#b8b8be')
+                ->where('draft.analysis.style.wall_colours', ['back' => '#3a3d42', 'left' => '#b8b8be', 'right' => '#c46a2b', 'front' => '#b8b8be'])
+                ->where('draft.analysis.style.wall_stripes', [
+                    ['wall' => 'back', 'colour' => '#e0a030', 'offset' => -1.13, 'height' => 1.5, 'angle' => 35, 'thickness' => 0.25],
+                    ['wall' => 'right', 'colour' => '#e0a030', 'offset' => 1.5, 'height' => 1.2, 'angle' => -20, 'thickness' => 0.2],
+                ])
                 ->where('draft.analysis.style.floor', 'light_wood')
                 ->where('draft.analysis.style.openings.0.wall', 'right')
                 ->where('draft.analysis.style.openings.0.offset', -1.25)
@@ -93,6 +98,10 @@ class RoomFromPhotoTest extends TestCase
         $draftId = $this->analysedDraft($customer);
 
         $response = $this->actingAs($customer)->post(route('customer.projects.from-photo.store'), $this->confirmed($draftId, [
+            'wall_colours' => ['back' => '#3A3D42', 'right' => '#C46A2B'],
+            'wall_stripes' => [
+                ['wall' => 'back', 'colour' => '#E0A030', 'offset' => 9, 'height' => 1.5, 'angle' => 35, 'thickness' => 0.25],
+            ],
             'openings' => [
                 ['type' => 'window', 'wall' => 'right', 'offset' => 9, 'width' => 1.2, 'height' => 1.4, 'bottom' => 1],
                 ['type' => 'door', 'wall' => 'back', 'offset' => 0, 'width' => 0.9, 'height' => 2.1, 'bottom' => 0.5],
@@ -107,6 +116,10 @@ class RoomFromPhotoTest extends TestCase
         $this->assertSame([4.2, 3.8, 2.7], [$project->room_length_m, $project->room_width_m, $project->room_height_m]);
         $this->assertEquals([
             'wall_colour' => '#aabbcc',
+            'wall_colours' => ['back' => '#3a3d42', 'left' => '#aabbcc', 'right' => '#c46a2b', 'front' => '#aabbcc'],
+            'wall_stripes' => [
+                ['wall' => 'back', 'colour' => '#e0a030', 'offset' => 2.1, 'height' => 1.5, 'angle' => 35.0, 'thickness' => 0.25],
+            ],
             'floor' => 'tile',
             'openings' => [
                 ['type' => 'window', 'wall' => 'right', 'offset' => 1.25, 'width' => 1.2, 'height' => 1.4, 'bottom' => 1.0],
@@ -142,10 +155,12 @@ class RoomFromPhotoTest extends TestCase
             ->post(route('customer.projects.from-photo.store'), $this->confirmed($draftId, [
                 'room_length_m' => 0,
                 'wall_colour' => 'grey',
+                'wall_colours' => ['right' => 'orange'],
+                'wall_stripes' => [['wall' => 'ceiling', 'colour' => 'yellow', 'offset' => 0, 'height' => 1, 'angle' => 120, 'thickness' => 0.2]],
                 'floor' => 'marble',
                 'openings' => [['type' => 'skylight', 'wall' => 'ceiling', 'offset' => 0, 'width' => 1, 'height' => 1, 'bottom' => 0]],
             ]))
-            ->assertSessionHasErrors(['room_length_m', 'wall_colour', 'floor', 'openings.0.type', 'openings.0.wall']);
+            ->assertSessionHasErrors(['room_length_m', 'wall_colour', 'wall_colours.right', 'wall_stripes.0.wall', 'wall_stripes.0.colour', 'wall_stripes.0.angle', 'floor', 'openings.0.type', 'openings.0.wall']);
     }
 
     public function test_an_l_shaped_room_in_the_photo_is_suggested_and_saved(): void
@@ -222,6 +237,13 @@ class RoomFromPhotoTest extends TestCase
             'width_m' => 5,
             'height_m' => 2.8,
             'wall_colour' => '#B8B8BE',
+            'wall_colours' => ['back' => '#3A3D42', 'left' => '#B8B8BE', 'right' => '#C46A2B', 'front' => 'not visible'],
+            'wall_stripes' => [
+                ['wall' => 'back', 'colour' => '#E0A030', 'position' => 0.25, 'height_m' => 1.5, 'angle_deg' => 35, 'thickness_m' => 0.25],
+                // On a side wall, rising towards the back of the room is towards -z.
+                ['wall' => 'right', 'colour' => '#E0A030', 'position' => 0.2, 'height_m' => 1.2, 'angle_deg' => 20, 'thickness_m' => 0.2],
+                ['wall' => 'ceiling', 'colour' => '#E0A030', 'position' => 0.5, 'height_m' => 1, 'angle_deg' => 0, 'thickness_m' => 0.2],
+            ],
             'floor' => 'light_wood',
             'openings' => [
                 ['type' => 'window', 'wall' => 'right', 'position' => 0.75, 'width_m' => 1.2, 'height_m' => 1.4, 'bottom_m' => 1],

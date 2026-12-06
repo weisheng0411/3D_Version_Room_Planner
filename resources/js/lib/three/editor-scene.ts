@@ -22,17 +22,21 @@ import {
     Vector2,
     Vector3,
     WebGLRenderer,
-} from 'three';
-import type { DirectionalLight, Object3D, Scene } from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
-import { clampInside } from '@/lib/three/collision';
-import type { RoomBounds } from '@/lib/three/collision';
-import { fitModel, placeRoom } from '@/lib/three/fit-model';
-import type { Dimensions } from '@/lib/three/fit-model';
-import { describeLoadError, loadModel } from '@/lib/three/load-model';
-import { floorMaterial, openingModel } from '@/lib/three/room-look';
-import { addLights, stageScene } from '@/lib/three/stage';
+} from "three";
+import type { DirectionalLight, Object3D, Scene } from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
+import { clampInside, halfExtents } from "@/lib/three/collision";
+import type { RoomBounds } from "@/lib/three/collision";
+import { fitModel, placeRoom } from "@/lib/three/fit-model";
+import type { Dimensions } from "@/lib/three/fit-model";
+import { describeLoadError, loadModel } from "@/lib/three/load-model";
+import {
+    floorMaterial,
+    openingModel,
+    stripedWallMaterial,
+} from "@/lib/three/room-look";
+import { addLights, stageScene } from "@/lib/three/stage";
 import {
     blockedRects,
     cellRect,
@@ -41,10 +45,29 @@ import {
     isFloor,
     wallForOpening,
     wallSegments,
-} from '@/lib/floor-plan';
-import type { Rect } from '@/lib/floor-plan';
-import type { FloorPlan, RoomStyle } from '@/types';
+} from "@/lib/floor-plan";
+import type { Rect } from "@/lib/floor-plan";
+import type { FloorPlan, RoomOpening, RoomStyle } from "@/types";
 
+/** The box face of each wall that looks into the room, and whether its texture runs against the wall's axis. */
+const INSIDE_FACE: Record<
+    RoomOpening["wall"],
+    { face: number; mirrored: boolean }
+> = {
+    left: { face: 0, mirrored: true },
+    right: { face: 1, mirrored: false },
+    back: { face: 4, mirrored: false },
+    front: { face: 5, mirrored: true },
+};
+
+/** The side of the room a wall stands on, from the way it faces into the room. */
+function sideFacing(inward: { x: number; z: number }): RoomOpening["wall"] {
+    if (inward.z !== 0) {
+        return inward.z > 0 ? "back" : "front";
+    }
+
+    return inward.x > 0 ? "left" : "right";
+}
 /** Where a piece stands and how it is sized. Rotation in degrees about Y. */
 export type Transform = {
     x: number;
@@ -63,7 +86,7 @@ export type PieceModel = Dimensions & { url: string | null };
 
 export type RoomSpec =
     | {
-          kind: 'dimensions';
+          kind: "dimensions";
           length: number;
           width: number;
           height: number;
@@ -72,7 +95,7 @@ export type RoomSpec =
           /** The room's shape, for rooms that are not a plain rectangle. */
           plan?: FloorPlan | null;
       }
-    | { kind: 'upload'; url: string };
+    | { kind: "upload"; url: string };
 
 export type RoomInfo = {
     bounds: RoomBounds;
@@ -82,7 +105,7 @@ export type RoomInfo = {
     convertedFromCentimetres: boolean;
 };
 
-export type TransformMode = 'translate' | 'rotate' | 'scale';
+export type TransformMode = "translate" | "rotate" | "scale";
 
 export type EditorCallbacks = {
     onSelect: (key: string | null) => void;
@@ -95,20 +118,20 @@ export type EditorCallbacks = {
 export const MIN_SCALE = 0.1;
 export const MAX_SCALE = 10;
 
-const BRAND = new Color('#b4532a');
-const WARNING = new Color('#d92d20');
+const BRAND = new Color("#b4532a");
+const WARNING = new Color("#d92d20");
 
 /** A unit box standing on the origin, shared by every piece's helpers. */
 const unitBox = new BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
 const unitEdges = new EdgesGeometry(unitBox);
 const hitMaterial = new MeshBasicMaterial({ visible: false });
 const placeholderMaterial = new MeshStandardMaterial({
-    color: '#d9cdbd',
+    color: "#d9cdbd",
     transparent: true,
     opacity: 0.55,
 });
 const brokenMaterial = new MeshStandardMaterial({
-    color: '#b9a89a',
+    color: "#b9a89a",
     transparent: true,
     opacity: 0.6,
 });
@@ -148,6 +171,9 @@ export type Piece = {
     placeholder: Mesh | null;
 };
 
+/** A dragged piece closer than this to a wall snaps flush against it, in metres. */
+const WALL_SNAP = 0.12;
+
 export class EditorScene {
     callbacks: EditorCallbacks;
     room: RoomInfo | null = null;
@@ -167,9 +193,16 @@ export class EditorScene {
     private readonly helpersGroup = new Group();
     private selected: string | null = null;
     private conflicts = new Set<string>();
-    private mode: TransformMode = 'translate';
+    private mode: TransformMode = "translate";
     private ceilingPlane: Plane | null = null;
     private pointerStart = new Vector2();
+    /** The piece being dragged across the floor, and where it was grabbed. */
+    private drag: {
+        key: string;
+        offsetX: number;
+        offsetZ: number;
+        moved: boolean;
+    } | null = null;
     private frameId = 0;
     private isDisposed = false;
 
@@ -183,12 +216,12 @@ export class EditorScene {
         this.renderer.toneMapping = ACESFilmicToneMapping;
         this.renderer.shadowMap.enabled = true;
         this.renderer.shadowMap.type = PCFShadowMap;
-        this.renderer.domElement.className = 'block size-full touch-none';
+        this.renderer.domElement.className = "block size-full touch-none";
         this.renderer.domElement.tabIndex = -1;
         host.appendChild(this.renderer.domElement);
 
         this.scene = stageScene();
-        this.scene.background = new Color('#ebe3d7');
+        this.scene.background = new Color("#ebe3d7");
         this.sun = addLights(this.scene, this.renderer);
         this.scene.add(this.roomGroup, this.helpersGroup);
 
@@ -204,25 +237,28 @@ export class EditorScene {
         );
         this.transform.setSize(0.85);
         this.transform.setRotationSnap(MathUtils.degToRad(5));
-        this.transform.addEventListener('dragging-changed', (event) => {
+        this.transform.addEventListener("dragging-changed", (event) => {
             this.orbit.enabled = !event.value;
 
             if (!event.value) {
                 this.emitChange(true);
             }
         });
-        this.transform.addEventListener('objectChange', () =>
+        this.transform.addEventListener("objectChange", () =>
             this.emitChange(false),
         );
         this.scene.add(this.transform.getHelper());
         this.applyMode();
 
+        // Capture on the host, so a press on a piece is seen before the
+        // orbit controls on the canvas start turning the view.
+        host.addEventListener("pointerdown", this.onPointerDown, true);
         this.renderer.domElement.addEventListener(
-            'pointerdown',
-            this.onPointerDown,
+            "pointermove",
+            this.onPointerMove,
         );
         this.renderer.domElement.addEventListener(
-            'pointerup',
+            "pointerup",
             this.onPointerUp,
         );
 
@@ -230,7 +266,7 @@ export class EditorScene {
         this.observer.observe(host);
         this.resize();
 
-        if (room.kind === 'dimensions') {
+        if (room.kind === "dimensions") {
             this.buildDimensionRoom(
                 room.length,
                 room.width,
@@ -279,13 +315,62 @@ export class EditorScene {
         this.selected = key && this.pieces.has(key) ? key : null;
         const piece = this.selected ? this.pieces.get(this.selected) : null;
 
-        if (piece) {
+        this.attachHandle();
+        this.refreshHighlights();
+    }
+
+    /**
+     * Pieces are moved by dragging them, so only turning uses a handle: a
+     * ring around the selected piece.
+     */
+    private attachHandle(): void {
+        const piece = this.selected ? this.pieces.get(this.selected) : null;
+
+        if (piece && this.mode === "rotate") {
             this.transform.attach(piece.pivot);
         } else {
             this.transform.detach();
         }
+    }
 
-        this.refreshHighlights();
+    /**
+     * Move the selected piece a step in the direction of the screen: up is
+     * away from the viewer, right is to the viewer's right, along the
+     * room's walls.
+     */
+    nudge(right: number, up: number): void {
+        const piece = this.selected ? this.pieces.get(this.selected) : null;
+
+        if (!piece) {
+            return;
+        }
+
+        const forward = new Vector3();
+        this.camera.getWorldDirection(forward);
+        const alongX = Math.abs(forward.x) > Math.abs(forward.z);
+        const ahead = alongX
+            ? new Vector3(Math.sign(forward.x), 0, 0)
+            : new Vector3(0, 0, Math.sign(forward.z));
+        const side = new Vector3(-ahead.z, 0, ahead.x);
+        piece.pivot.position.addScaledVector(ahead, up);
+        piece.pivot.position.addScaledVector(side, right);
+        this.emitChange(true);
+    }
+
+    /** Turn the selected piece by some degrees; positive is anticlockwise from above. */
+    turnBy(degrees: number): void {
+        const piece = this.selected ? this.pieces.get(this.selected) : null;
+
+        if (!piece) {
+            return;
+        }
+
+        piece.pivot.rotation.set(
+            0,
+            this.angleOf(piece.pivot) + MathUtils.degToRad(degrees),
+            0,
+        );
+        this.emitChange(true);
     }
 
     setConflicts(keys: Set<string>): void {
@@ -377,10 +462,10 @@ export class EditorScene {
         this.renderer.render(this.scene, this.camera);
 
         const source = this.renderer.domElement;
-        const canvas = document.createElement('canvas');
+        const canvas = document.createElement("canvas");
         canvas.width = width;
         canvas.height = height;
-        const context = canvas.getContext('2d');
+        const context = canvas.getContext("2d");
 
         if (context) {
             const scale = Math.max(
@@ -401,19 +486,20 @@ export class EditorScene {
         gizmo.visible = wasVisible;
         this.pieces.forEach((piece) => (piece.helpers.visible = true));
 
-        return canvas.toDataURL('image/jpeg', 0.82);
+        return canvas.toDataURL("image/jpeg", 0.82);
     }
 
     dispose(): void {
         this.isDisposed = true;
         cancelAnimationFrame(this.frameId);
         this.observer.disconnect();
+        this.host.removeEventListener("pointerdown", this.onPointerDown, true);
         this.renderer.domElement.removeEventListener(
-            'pointerdown',
-            this.onPointerDown,
+            "pointermove",
+            this.onPointerMove,
         );
         this.renderer.domElement.removeEventListener(
-            'pointerup',
+            "pointerup",
             this.onPointerUp,
         );
         this.transform.detach();
@@ -440,10 +526,11 @@ export class EditorScene {
 
     private applyMode(): void {
         const transform = this.transform;
+        this.attachHandle();
         transform.setMode(this.mode);
-        transform.setSpace(this.mode === 'translate' ? 'world' : 'local');
-        const isMove = this.mode === 'translate';
-        const isRotate = this.mode === 'rotate';
+        transform.setSpace(this.mode === "translate" ? "world" : "local");
+        const isMove = this.mode === "translate";
+        const isRotate = this.mode === "rotate";
         transform.showX = !isRotate;
         transform.showZ = !isRotate;
         transform.showY = !isMove;
@@ -499,7 +586,7 @@ export class EditorScene {
             style
                 ? floorMaterial(style.floor, length, width)
                 : new MeshStandardMaterial({
-                      color: '#e4d6c3',
+                      color: "#e4d6c3",
                       roughness: 0.85,
                   }),
         );
@@ -508,11 +595,6 @@ export class EditorScene {
         this.roomGroup.add(floor);
 
         const thickness = 0.12;
-        const wallMaterial = new MeshStandardMaterial({
-            color: style?.wall_colour ?? '#f7f2ea',
-            roughness: 0.95,
-            side: DoubleSide,
-        });
         const { columns, rows } = gridSize(length, width);
         // Whether a point just off a wall's end is floor: there the walls
         // meet in an inside corner, so the wall must not reach past its end.
@@ -544,7 +626,7 @@ export class EditorScene {
         for (const wall of walls) {
             const probe = 0.01;
             const inside = (along: number) =>
-                wall.axis === 'x'
+                wall.axis === "x"
                     ? floorAt(along, wall.at + wall.inward.z * probe)
                     : floorAt(wall.at + wall.inward.x * probe, along);
             const reachFrom = inside(wall.from - probe) ? 0 : thickness;
@@ -554,16 +636,44 @@ export class EditorScene {
             const span = to - from;
             const mid = (from + to) / 2;
             const behind = thickness / 2;
+            // Each side of the room has its own colour, as walls in a photo
+            // often differ, and its stripes, placed along this stretch.
+            const side = sideFacing(wall.inward);
+            const colour =
+                style?.wall_colours?.[side] ?? style?.wall_colour ?? "#f7f2ea";
+            const plain = new MeshStandardMaterial({
+                color: colour,
+                roughness: 0.95,
+                side: DoubleSide,
+            });
+            const stripes = (style?.wall_stripes ?? [])
+                .filter((stripe) => stripe.wall === side)
+                .map((stripe) => ({ ...stripe, offset: stripe.offset - mid }));
+            // Box faces are +x, -x, +y, -y, +z, -z; stripes go on the face
+            // inside the room. Two of those faces run their texture
+            // against the wall's axis, so theirs is mirrored.
+            const inner = INSIDE_FACE[side];
+            const materials = Array.from({ length: 6 }, (_, face) =>
+                face === inner.face && stripes.length > 0
+                    ? stripedWallMaterial(
+                          colour,
+                          stripes,
+                          span,
+                          height,
+                          inner.mirrored,
+                      )
+                    : plain,
+            );
             const mesh = new Mesh(
-                wall.axis === 'x'
+                wall.axis === "x"
                     ? new BoxGeometry(span, height, thickness)
                     : new BoxGeometry(thickness, height, span),
-                wallMaterial,
+                materials,
             );
             mesh.position.set(
-                wall.axis === 'x' ? mid : wall.at - wall.inward.x * behind,
+                wall.axis === "x" ? mid : wall.at - wall.inward.x * behind,
                 height / 2,
-                wall.axis === 'x' ? wall.at - wall.inward.z * behind : mid,
+                wall.axis === "x" ? wall.at - wall.inward.z * behind : mid,
             );
             mesh.receiveShadow = true;
             this.roomGroup.add(mesh);
@@ -596,9 +706,9 @@ export class EditorScene {
             const inset = thickness / 2 + 0.004;
             const centreY = opening.bottom + opening.height / 2 - height / 2;
             model.position.set(
-                wall.axis === 'x' ? along : wall.inward.x * inset,
+                wall.axis === "x" ? along : wall.inward.x * inset,
                 centreY,
-                wall.axis === 'x' ? wall.inward.z * inset : along,
+                wall.axis === "x" ? wall.inward.z * inset : along,
             );
             model.rotation.y = Math.atan2(wall.inward.x, wall.inward.z);
             mesh.add(model);
@@ -701,14 +811,14 @@ export class EditorScene {
         const lines = (points: number[], opacity: number) => {
             const geometry = new BufferGeometry();
             geometry.setAttribute(
-                'position',
+                "position",
                 new Float32BufferAttribute(points, 3),
             );
 
             return new LineSegments(
                 geometry,
                 new LineBasicMaterial({
-                    color: '#5c4a3d',
+                    color: "#5c4a3d",
                     transparent: true,
                     opacity,
                     depthWrite: false,
@@ -838,7 +948,7 @@ export class EditorScene {
      * Read the handle's edit, keep the piece inside the walls and above the
      * floor, and report it.
      */
-    public emitChange(done: boolean): void {
+    public emitChange(done: boolean, snapToWalls = false): void {
         const key = this.selected;
         const piece = key ? this.pieces.get(key) : null;
 
@@ -875,6 +985,31 @@ export class EditorScene {
                 this.room.bounds,
             );
             next = { ...next, x: clamped.x, y: clamped.y, z: clamped.z };
+
+            if (snapToWalls) {
+                const bounds = this.room.bounds;
+                const half = halfExtents({
+                    ...clamped,
+                    length: hit.scale.x * next.scaleX,
+                    width: hit.scale.z * next.scaleZ,
+                });
+                const snap = (value: number, min: number, max: number) =>
+                    value - min < WALL_SNAP
+                        ? min
+                        : max - value < WALL_SNAP
+                          ? max
+                          : value;
+                next.x = snap(
+                    next.x,
+                    bounds.minX + half.x,
+                    bounds.maxX - half.x,
+                );
+                next.z = snap(
+                    next.z,
+                    bounds.minZ + half.z,
+                    bounds.maxZ - half.z,
+                );
+            }
         }
 
         this.applyTransform(pivot, next);
@@ -891,12 +1026,102 @@ export class EditorScene {
         }
     }
 
+    /** The piece under the pointer, by key. */
+    private pieceAt(clientX: number, clientY: number): string | null {
+        const rect = this.renderer.domElement.getBoundingClientRect();
+        const pointer = new Vector2(
+            ((clientX - rect.left) / rect.width) * 2 - 1,
+            -((clientY - rect.top) / rect.height) * 2 + 1,
+        );
+        this.raycaster.setFromCamera(pointer, this.camera);
+        const targets = [...this.pieces.values()].map(
+            (piece) => piece.helpers.children[0],
+        );
+        const hit = this.raycaster.intersectObjects(targets, false)[0];
+
+        return (hit?.object.userData.key as string | undefined) ?? null;
+    }
+
+    /** Pressing on a piece in move mode picks it up to drag it across the floor. */
     private onPointerDown = (event: PointerEvent): void => {
         this.pointerStart.set(event.clientX, event.clientY);
+
+        if (
+            event.target !== this.renderer.domElement ||
+            event.button !== 0 ||
+            this.mode !== "translate"
+        ) {
+            return;
+        }
+
+        const key = this.pieceAt(event.clientX, event.clientY);
+        const piece = key ? this.pieces.get(key) : null;
+        const floor = this.floorPointAt(event.clientX, event.clientY);
+
+        if (!key || !piece || !floor) {
+            return;
+        }
+
+        if (this.selected !== key) {
+            this.select(key);
+            this.callbacks.onSelect(key);
+        }
+
+        this.drag = {
+            key,
+            offsetX: piece.pivot.position.x - floor.x,
+            offsetZ: piece.pivot.position.z - floor.z,
+            moved: false,
+        };
+        this.orbit.enabled = false;
+        this.renderer.domElement.setPointerCapture(event.pointerId);
+        this.renderer.domElement.style.cursor = "grabbing";
+    };
+
+    private onPointerMove = (event: PointerEvent): void => {
+        if (!this.drag) {
+            const isOverPiece =
+                this.mode === "translate" &&
+                event.buttons === 0 &&
+                this.pieceAt(event.clientX, event.clientY) !== null;
+            this.renderer.domElement.style.cursor = isOverPiece ? "grab" : "";
+
+            return;
+        }
+
+        const piece = this.pieces.get(this.drag.key);
+        const floor = this.floorPointAt(event.clientX, event.clientY);
+
+        if (!piece || !floor) {
+            return;
+        }
+
+        this.drag.moved = true;
+        piece.pivot.position.x = floor.x + this.drag.offsetX;
+        piece.pivot.position.z = floor.z + this.drag.offsetZ;
+        this.emitChange(false, true);
     };
 
     /** A click without a drag selects the piece under the pointer. */
     private onPointerUp = (event: PointerEvent): void => {
+        if (this.drag) {
+            const moved = this.drag.moved;
+            this.drag = null;
+            this.orbit.enabled = true;
+            this.renderer.domElement.style.cursor = "grab";
+
+            if (this.renderer.domElement.hasPointerCapture(event.pointerId)) {
+                this.renderer.domElement.releasePointerCapture(event.pointerId);
+            }
+
+            // A press without a move only selects the piece.
+            if (moved) {
+                this.emitChange(true, true);
+            }
+
+            return;
+        }
+
         const moved = this.pointerStart.distanceTo(
             new Vector2(event.clientX, event.clientY),
         );
@@ -956,9 +1181,9 @@ function floorGeometry(
     }
 
     const geometry = new BufferGeometry();
-    geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
-    geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3));
-    geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
+    geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("normal", new Float32BufferAttribute(normals, 3));
+    geometry.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
     geometry.setIndex(indices);
 
     return geometry;

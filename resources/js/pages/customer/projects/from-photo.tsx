@@ -1,28 +1,30 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link, useForm } from "@inertiajs/react";
 import {
     ArrowLeft,
     DoorOpen,
+    Pipette,
     Plus,
     Sparkles,
     SquareDashed,
     Trash2,
-} from 'lucide-react';
-import type { FormEvent } from 'react';
-import { SiteButton } from '@/components/site/site-button';
+} from "lucide-react";
+import type { FormEvent, MouseEvent } from "react";
+import { useState } from "react";
+import { SiteButton } from "@/components/site/site-button";
 import {
     FieldError,
     SelectField,
     TextField,
-} from '@/components/site/site-field';
-import { display } from '@/components/site/site-text';
-import PageHeader from '@/components/studio/page-header';
-import FloorPlanGrid from '@/components/studio/floor-plan-grid';
-import RoomPreview from '@/components/studio/room-preview';
-import { fitPlan, isConnected } from '@/lib/floor-plan';
-import { cn } from '@/lib/utils';
-import { create as createProject } from '@/routes/customer/projects';
-import { store } from '@/routes/customer/projects/from-photo';
-import type { FloorPlan, RoomOpening, RoomStyle } from '@/types';
+} from "@/components/site/site-field";
+import { display } from "@/components/site/site-text";
+import PageHeader from "@/components/studio/page-header";
+import FloorPlanGrid from "@/components/studio/floor-plan-grid";
+import RoomPreview from "@/components/studio/room-preview";
+import { fitPlan, isConnected } from "@/lib/floor-plan";
+import { cn } from "@/lib/utils";
+import { create as createProject } from "@/routes/customer/projects";
+import { store } from "@/routes/customer/projects/from-photo";
+import type { FloorPlan, RoomOpening, RoomStyle, WallStripe } from "@/types";
 
 type Draft = {
     id: string;
@@ -42,14 +44,14 @@ type Draft = {
 
 type Props = {
     draft: Draft;
-    floors: { value: RoomStyle['floor']; label: string }[];
+    floors: { value: RoomStyle["floor"]; label: string }[];
 };
 
-const walls: { value: RoomOpening['wall']; label: string }[] = [
-    { value: 'back', label: 'Far wall (facing the camera)' },
-    { value: 'left', label: 'Left wall' },
-    { value: 'right', label: 'Right wall' },
-    { value: 'front', label: 'Wall behind the camera' },
+const walls: { value: RoomOpening["wall"]; label: string }[] = [
+    { value: "back", label: "Far wall (facing the camera)" },
+    { value: "left", label: "Left wall" },
+    { value: "right", label: "Right wall" },
+    { value: "front", label: "Wall behind the camera" },
 ];
 
 /**
@@ -69,7 +71,7 @@ export default function RoomFromPhoto({ draft, floors }: Props) {
                     before={
                         <Link
                             href={createProject({
-                                query: { source: 'photo' },
+                                query: { source: "photo" },
                             })}
                             className="inline-flex items-center gap-1.5 text-sm text-umber hover:text-espresso"
                         >
@@ -91,17 +93,101 @@ type RoomForm = {
     room_width_m: string;
     room_height_m: string;
     wall_colour: string;
-    floor: RoomStyle['floor'];
+    wall_colours: Record<RoomOpening["wall"], string>;
+    wall_stripes: WallStripe[];
+    floor: RoomStyle["floor"];
     openings: RoomOpening[];
     floor_plan: FloorPlan | null;
 };
+
+/** As many stripes as the server keeps. */
+const MAX_STRIPES = 8;
+
+/** What a click on the photo picks the colour for: a wall, or a stripe by its number. */
+type PickTarget = RoomOpening["wall"] | number;
+
+/** How far around the clicked point the photo is averaged, in screen pixels. */
+const SAMPLE_RADIUS = 6;
+
+/**
+ * The average colour of the photo around where it was clicked. The photo
+ * fills its box like `object-cover`, so the click is mapped back to the
+ * photo's own pixels first. A small area is averaged, so one dark speck or
+ * bright highlight does not decide the colour.
+ */
+function colourAt(event: MouseEvent<HTMLImageElement>): string | null {
+    const image = event.currentTarget;
+    const box = image.getBoundingClientRect();
+    const scale = Math.max(
+        box.width / image.naturalWidth,
+        box.height / image.naturalHeight,
+    );
+    const left = (box.width - image.naturalWidth * scale) / 2;
+    const top = (box.height - image.naturalHeight * scale) / 2;
+    const x = (event.clientX - box.left - left) / scale;
+    const y = (event.clientY - box.top - top) / scale;
+    const radius = Math.max(1, Math.round(SAMPLE_RADIUS / scale));
+    const size = radius * 2 + 1;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+
+    if (!context) {
+        return null;
+    }
+
+    context.drawImage(
+        image,
+        Math.round(x) - radius,
+        Math.round(y) - radius,
+        size,
+        size,
+        0,
+        0,
+        size,
+        size,
+    );
+
+    let pixels: Uint8ClampedArray;
+
+    try {
+        pixels = context.getImageData(0, 0, size, size).data;
+    } catch {
+        return null;
+    }
+
+    const sum = [0, 0, 0];
+    let count = 0;
+
+    for (let index = 0; index < pixels.length; index += 4) {
+        if (pixels[index + 3] > 0) {
+            sum[0] += pixels[index];
+            sum[1] += pixels[index + 1];
+            sum[2] += pixels[index + 2];
+            count++;
+        }
+    }
+
+    if (count === 0) {
+        return null;
+    }
+
+    return `#${sum
+        .map((total) =>
+            Math.round(total / count)
+                .toString(16)
+                .padStart(2, "0"),
+        )
+        .join("")}`;
+}
 
 function ReviewStep({
     draft,
     floors,
 }: {
     draft: Draft;
-    floors: Props['floors'];
+    floors: Props["floors"];
 }) {
     const { analysis } = draft;
     const form = useForm<RoomForm>({
@@ -111,6 +197,13 @@ function ReviewStep({
         room_width_m: String(analysis.width),
         room_height_m: String(analysis.height),
         wall_colour: analysis.style.wall_colour,
+        wall_colours: analysis.style.wall_colours ?? {
+            back: analysis.style.wall_colour,
+            left: analysis.style.wall_colour,
+            right: analysis.style.wall_colour,
+            front: analysis.style.wall_colour,
+        },
+        wall_stripes: analysis.style.wall_stripes ?? [],
         floor: analysis.style.floor,
         openings: analysis.style.openings,
         floor_plan: analysis.floor_plan ?? null,
@@ -124,10 +217,72 @@ function ReviewStep({
         !hasSize ||
         form.data.floor_plan === null ||
         isConnected(fitPlan(form.data.floor_plan, length, width));
+    // The wall whose colour is being picked from the photo, if any.
+    const [picking, setPicking] = useState<PickTarget | null>(null);
+
+    function setWallColour(wall: RoomOpening["wall"], colour: string) {
+        form.setData((data) => ({
+            ...data,
+            wall_colours: { ...data.wall_colours, [wall]: colour },
+            // The far wall is the main colour of the room.
+            wall_colour: wall === "back" ? colour : data.wall_colour,
+        }));
+    }
+
+    function pickFromPhoto(event: MouseEvent<HTMLImageElement>) {
+        // Stripe 1 is number 0, so check for null rather than falsy.
+        if (picking === null) {
+            return;
+        }
+
+        const colour = colourAt(event);
+
+        if (colour === null) {
+            // Leave picking on, so the customer can click again.
+            return;
+        } else if (typeof picking === "number") {
+            updateStripe(picking, { colour });
+        } else {
+            setWallColour(picking, colour);
+        }
+
+        setPicking(null);
+    }
+
+    function updateStripe(index: number, change: Partial<WallStripe>) {
+        form.setData((data) => ({
+            ...data,
+            wall_stripes: data.wall_stripes.map((stripe, current) =>
+                current === index ? { ...stripe, ...change } : stripe,
+            ),
+        }));
+    }
+
+    function addStripe() {
+        form.setData("wall_stripes", [
+            ...form.data.wall_stripes,
+            {
+                wall: "back",
+                colour: "#e0a030",
+                offset: 0,
+                height: Math.round((height / 2) * 100) / 100,
+                angle: 30,
+                thickness: 0.2,
+            },
+        ]);
+    }
+
+    function removeStripe(index: number) {
+        setPicking(null);
+        form.setData(
+            "wall_stripes",
+            form.data.wall_stripes.filter((_, current) => current !== index),
+        );
+    }
 
     function updateOpening(index: number, change: Partial<RoomOpening>) {
         form.setData(
-            'openings',
+            "openings",
             form.data.openings.map((opening, current) =>
                 current === index ? fit({ ...opening, ...change }) : opening,
             ),
@@ -136,7 +291,7 @@ function ReviewStep({
 
     /** Keep an opening inside its wall when the wall or its width changes. */
     function fit(opening: RoomOpening): RoomOpening {
-        const wallLength = ['back', 'front'].includes(opening.wall)
+        const wallLength = ["back", "front"].includes(opening.wall)
             ? length
             : width;
         const reach = Math.max(0, wallLength / 2 - opening.width / 2 - 0.05);
@@ -147,13 +302,13 @@ function ReviewStep({
         };
     }
 
-    function addOpening(type: RoomOpening['type']) {
-        form.setData('openings', [
+    function addOpening(type: RoomOpening["type"]) {
+        form.setData("openings", [
             ...form.data.openings,
-            type === 'door'
+            type === "door"
                 ? {
                       type,
-                      wall: 'left',
+                      wall: "left",
                       offset: 0,
                       width: 0.9,
                       height: 2.1,
@@ -161,7 +316,7 @@ function ReviewStep({
                   }
                 : {
                       type,
-                      wall: 'back',
+                      wall: "back",
                       offset: 0,
                       width: 1.2,
                       height: 1.2,
@@ -187,10 +342,28 @@ function ReviewStep({
                         <img
                             src={draft.photo_url}
                             alt="Your room photo"
-                            className="aspect-[4/3] w-full rounded-[6px] object-cover ring-1 ring-hairline"
+                            onClick={pickFromPhoto}
+                            className={cn(
+                                "aspect-[4/3] w-full rounded-[6px] object-cover ring-1 ring-hairline",
+                                picking !== null &&
+                                    "cursor-crosshair ring-2 ring-brand",
+                            )}
+                            data-test="room-photo"
                         />
-                        <figcaption className="text-xs text-umber">
-                            Your photo
+                        <figcaption
+                            className={cn(
+                                "text-xs",
+                                picking
+                                    ? "font-medium text-brand"
+                                    : "text-umber",
+                            )}
+                            aria-live="polite"
+                        >
+                            {picking === null
+                                ? "Your photo"
+                                : typeof picking === "number"
+                                  ? `Click stripe ${picking + 1} in your photo`
+                                  : `Click the ${walls.find((wall) => wall.value === picking)?.label.toLowerCase()} in your photo`}
                         </figcaption>
                     </figure>
                     <figure className="grid gap-1.5">
@@ -200,6 +373,8 @@ function ReviewStep({
                             height={height}
                             style={{
                                 wall_colour: form.data.wall_colour,
+                                wall_colours: form.data.wall_colours,
+                                wall_stripes: form.data.wall_stripes,
                                 floor: form.data.floor,
                                 openings: form.data.openings,
                             }}
@@ -228,7 +403,7 @@ function ReviewStep({
                     label="Project name"
                     value={form.data.name}
                     onChange={(event) =>
-                        form.setData('name', event.target.value)
+                        form.setData("name", event.target.value)
                     }
                     error={form.errors.name}
                     required
@@ -238,7 +413,7 @@ function ReviewStep({
                     <div className="grid gap-1">
                         <h2
                             id="size-heading"
-                            className={cn(display, 'text-2xl')}
+                            className={cn(display, "text-2xl")}
                         >
                             Room size
                         </h2>
@@ -252,19 +427,19 @@ function ReviewStep({
                         {(
                             [
                                 [
-                                    'room_length_m',
-                                    'Length (m)',
-                                    'Along the far wall',
+                                    "room_length_m",
+                                    "Length (m)",
+                                    "Along the far wall",
                                 ],
                                 [
-                                    'room_width_m',
-                                    'Width (m)',
-                                    'Camera to far wall',
+                                    "room_width_m",
+                                    "Width (m)",
+                                    "Camera to far wall",
                                 ],
                                 [
-                                    'room_height_m',
-                                    'Height (m)',
-                                    'Floor to ceiling',
+                                    "room_height_m",
+                                    "Height (m)",
+                                    "Floor to ceiling",
                                 ],
                             ] as const
                         ).map(([field, label, hint]) => (
@@ -298,7 +473,7 @@ function ReviewStep({
                             width={width}
                             value={form.data.floor_plan}
                             onChange={(plan) =>
-                                form.setData('floor_plan', plan)
+                                form.setData("floor_plan", plan)
                             }
                             error={errors.floor_plan}
                         />
@@ -312,31 +487,83 @@ function ReviewStep({
                 )}
 
                 <section className="grid gap-3" aria-labelledby="look-heading">
-                    <h2 id="look-heading" className={cn(display, 'text-2xl')}>
+                    <h2 id="look-heading" className={cn(display, "text-2xl")}>
                         Walls and floor
                     </h2>
-                    <div className="flex items-center gap-3">
-                        <input
-                            id="wall_colour"
-                            type="color"
-                            value={form.data.wall_colour}
-                            onChange={(event) =>
-                                form.setData('wall_colour', event.target.value)
-                            }
-                            className="size-12 cursor-pointer rounded-[6px] border border-hairline bg-paper p-1"
-                        />
-                        <label htmlFor="wall_colour" className="grid text-sm">
-                            <span className="font-medium text-espresso">
-                                Wall colour
-                            </span>
-                            <span className="font-mono text-xs text-umber uppercase">
-                                {form.data.wall_colour}
-                            </span>
-                        </label>
-                    </div>
+                    <p className="text-sm text-umber">
+                        Walls are often painted differently. Pick each
+                        wall&rsquo;s colour straight from your photo, or choose
+                        it yourself.
+                    </p>
+                    <ul className="grid gap-2">
+                        {walls.map((wall) => (
+                            <li
+                                key={wall.value}
+                                className="flex items-center gap-3"
+                            >
+                                <input
+                                    id={`wall_colours_${wall.value}`}
+                                    type="color"
+                                    value={form.data.wall_colours[wall.value]}
+                                    onChange={(event) =>
+                                        setWallColour(
+                                            wall.value,
+                                            event.target.value,
+                                        )
+                                    }
+                                    className="size-11 shrink-0 cursor-pointer rounded-[6px] border border-hairline bg-paper p-1"
+                                />
+                                <label
+                                    htmlFor={`wall_colours_${wall.value}`}
+                                    className="grid min-w-0 flex-1 text-sm"
+                                >
+                                    <span className="font-medium text-espresso">
+                                        {wall.label}
+                                    </span>
+                                    <span className="font-mono text-xs text-umber uppercase">
+                                        {form.data.wall_colours[wall.value]}
+                                    </span>
+                                </label>
+                                <button
+                                    type="button"
+                                    aria-pressed={picking === wall.value}
+                                    onClick={() =>
+                                        setPicking((current) =>
+                                            current === wall.value
+                                                ? null
+                                                : wall.value,
+                                        )
+                                    }
+                                    className={cn(
+                                        "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:outline-none",
+                                        picking === wall.value
+                                            ? "bg-brand text-paper"
+                                            : "bg-paper text-espresso ring-1 ring-hairline ring-inset hover:bg-espresso/[0.06]",
+                                    )}
+                                    data-test={`pick-${wall.value}`}
+                                >
+                                    <Pipette
+                                        className="size-3.5"
+                                        aria-hidden="true"
+                                    />
+                                    {picking === wall.value
+                                        ? "Click the photo"
+                                        : "Pick from photo"}
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
                     <FieldError
                         id="wall_colour-error"
-                        message={form.errors.wall_colour}
+                        message={
+                            form.errors.wall_colour ??
+                            walls
+                                .map(
+                                    (wall) =>
+                                        errors[`wall_colours.${wall.value}`],
+                                )
+                                .find(Boolean)
+                        }
                     />
                     <fieldset className="grid gap-2">
                         <legend className="mb-2 text-sm font-medium text-espresso">
@@ -353,13 +580,13 @@ function ReviewStep({
                                         type="button"
                                         aria-pressed={isChosen}
                                         onClick={() =>
-                                            form.setData('floor', floor.value)
+                                            form.setData("floor", floor.value)
                                         }
                                         className={cn(
-                                            'h-10 rounded-full px-4 text-sm transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:outline-none',
+                                            "h-10 rounded-full px-4 text-sm transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:outline-none",
                                             isChosen
-                                                ? 'bg-espresso text-paper'
-                                                : 'bg-paper text-espresso ring-1 ring-hairline ring-inset hover:bg-espresso/[0.06]',
+                                                ? "bg-espresso text-paper"
+                                                : "bg-paper text-espresso ring-1 ring-hairline ring-inset hover:bg-espresso/[0.06]",
                                         )}
                                     >
                                         {floor.label}
@@ -372,19 +599,83 @@ function ReviewStep({
 
                 <section
                     className="grid gap-3"
+                    aria-labelledby="stripes-heading"
+                >
+                    <div className="flex flex-wrap items-end justify-between gap-3">
+                        <h2
+                            id="stripes-heading"
+                            className={cn(display, "text-2xl")}
+                        >
+                            Stripes on the walls
+                        </h2>
+                        <SiteButton
+                            variant="outline"
+                            onClick={addStripe}
+                            disabled={
+                                form.data.wall_stripes.length >= MAX_STRIPES
+                            }
+                        >
+                            <Plus className="size-4" aria-hidden="true" />
+                            Stripe
+                        </SiteButton>
+                    </div>
+                    {form.data.wall_stripes.length === 0 ? (
+                        <p className="text-sm text-umber">
+                            Plain walls. If your walls have painted stripes or
+                            bands, add them here and line them up with the
+                            photo.
+                        </p>
+                    ) : (
+                        <ul className="grid gap-3">
+                            {form.data.wall_stripes.map((stripe, index) => (
+                                <StripeRow
+                                    key={index}
+                                    index={index}
+                                    stripe={stripe}
+                                    wallLength={
+                                        ["back", "front"].includes(stripe.wall)
+                                            ? length
+                                            : width
+                                    }
+                                    roomHeight={height}
+                                    isPicking={picking === index}
+                                    error={
+                                        Object.entries(errors).find(([field]) =>
+                                            field.startsWith(
+                                                `wall_stripes.${index}.`,
+                                            ),
+                                        )?.[1]
+                                    }
+                                    onChange={(change) =>
+                                        updateStripe(index, change)
+                                    }
+                                    onPick={() =>
+                                        setPicking((current) =>
+                                            current === index ? null : index,
+                                        )
+                                    }
+                                    onRemove={() => removeStripe(index)}
+                                />
+                            ))}
+                        </ul>
+                    )}
+                </section>
+
+                <section
+                    className="grid gap-3"
                     aria-labelledby="openings-heading"
                 >
                     <div className="flex flex-wrap items-end justify-between gap-3">
                         <h2
                             id="openings-heading"
-                            className={cn(display, 'text-2xl')}
+                            className={cn(display, "text-2xl")}
                         >
                             Windows and doors
                         </h2>
                         <div className="flex gap-2">
                             <SiteButton
                                 variant="outline"
-                                onClick={() => addOpening('window')}
+                                onClick={() => addOpening("window")}
                                 disabled={form.data.openings.length >= 8}
                             >
                                 <Plus className="size-4" aria-hidden="true" />
@@ -392,7 +683,7 @@ function ReviewStep({
                             </SiteButton>
                             <SiteButton
                                 variant="outline"
-                                onClick={() => addOpening('door')}
+                                onClick={() => addOpening("door")}
                                 disabled={form.data.openings.length >= 8}
                             >
                                 <Plus className="size-4" aria-hidden="true" />
@@ -413,7 +704,7 @@ function ReviewStep({
                                     index={index}
                                     opening={opening}
                                     wallLength={
-                                        ['back', 'front'].includes(opening.wall)
+                                        ["back", "front"].includes(opening.wall)
                                             ? length
                                             : width
                                     }
@@ -429,7 +720,7 @@ function ReviewStep({
                                     }
                                     onRemove={() =>
                                         form.setData(
-                                            'openings',
+                                            "openings",
                                             form.data.openings.filter(
                                                 (_, current) =>
                                                     current !== index,
@@ -473,7 +764,7 @@ function OpeningRow({
     onChange: (change: Partial<RoomOpening>) => void;
     onRemove: () => void;
 }) {
-    const isDoor = opening.type === 'door';
+    const isDoor = opening.type === "door";
     const reach = Math.max(0, wallLength / 2 - opening.width / 2 - 0.05);
     const Icon = isDoor ? DoorOpen : SquareDashed;
     const id = `opening-${index}`;
@@ -483,13 +774,13 @@ function OpeningRow({
             <div className="flex items-center justify-between gap-3">
                 <p className="flex items-center gap-2 font-medium">
                     <Icon className="size-4 text-umber" aria-hidden="true" />
-                    {isDoor ? 'Door' : 'Window'} {index + 1}
+                    {isDoor ? "Door" : "Window"} {index + 1}
                 </p>
                 <button
                     type="button"
                     onClick={onRemove}
                     className="grid size-9 place-items-center rounded-[6px] text-umber hover:bg-espresso/[0.06] hover:text-espresso"
-                    aria-label={`Remove ${isDoor ? 'door' : 'window'} ${index + 1}`}
+                    aria-label={`Remove ${isDoor ? "door" : "window"} ${index + 1}`}
                 >
                     <Trash2 className="size-4" aria-hidden="true" />
                 </button>
@@ -500,7 +791,7 @@ function OpeningRow({
                 value={opening.wall}
                 onChange={(event) =>
                     onChange({
-                        wall: event.target.value as RoomOpening['wall'],
+                        wall: event.target.value as RoomOpening["wall"],
                     })
                 }
                 options={walls}
@@ -525,8 +816,8 @@ function OpeningRow({
             </label>
             <div
                 className={cn(
-                    'grid gap-3',
-                    isDoor ? 'grid-cols-2' : 'grid-cols-3',
+                    "grid gap-3",
+                    isDoor ? "grid-cols-2" : "grid-cols-3",
                 )}
             >
                 <TextField
@@ -569,6 +860,176 @@ function OpeningRow({
                         }
                     />
                 )}
+            </div>
+            <FieldError id={`${id}-error`} message={error} />
+        </li>
+    );
+}
+
+function StripeRow({
+    index,
+    stripe,
+    wallLength,
+    roomHeight,
+    isPicking,
+    error,
+    onChange,
+    onPick,
+    onRemove,
+}: {
+    index: number;
+    stripe: WallStripe;
+    wallLength: number;
+    roomHeight: number;
+    isPicking: boolean;
+    error?: string;
+    onChange: (change: Partial<WallStripe>) => void;
+    onPick: () => void;
+    onRemove: () => void;
+}) {
+    const id = `stripe-${index}`;
+    const reach = Math.max(0, wallLength / 2);
+    const sliders: {
+        field: "offset" | "height" | "angle" | "thickness";
+        label: string;
+        min: number;
+        max: number;
+        step: number;
+        shown: string;
+    }[] = [
+        {
+            field: "offset",
+            label: "Position along the wall",
+            min: -reach,
+            max: reach,
+            step: 0.05,
+            shown: `${stripe.offset.toFixed(2)} m`,
+        },
+        {
+            field: "height",
+            label: "Height",
+            min: 0,
+            max: roomHeight,
+            step: 0.05,
+            shown: `${stripe.height.toFixed(2)} m`,
+        },
+        {
+            field: "angle",
+            label: "Tilt",
+            min: -90,
+            max: 90,
+            step: 1,
+            shown: `${Math.round(stripe.angle)}°`,
+        },
+        {
+            field: "thickness",
+            label: "Width",
+            min: 0.02,
+            max: 1,
+            step: 0.01,
+            shown: `${Math.round(stripe.thickness * 100)} cm`,
+        },
+    ];
+
+    return (
+        <li className="grid gap-3 rounded-[6px] border border-hairline bg-paper p-4">
+            <div className="flex items-center justify-between gap-3">
+                <p className="flex items-center gap-2 font-medium">
+                    <span
+                        className="size-4 rounded-full ring-1 ring-hairline"
+                        style={{ backgroundColor: stripe.colour }}
+                        aria-hidden="true"
+                    />
+                    Stripe {index + 1}
+                </p>
+                <button
+                    type="button"
+                    onClick={onRemove}
+                    className="grid size-9 place-items-center rounded-[6px] text-umber hover:bg-espresso/[0.06] hover:text-espresso"
+                    aria-label={`Remove stripe ${index + 1}`}
+                >
+                    <Trash2 className="size-4" aria-hidden="true" />
+                </button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+                <SelectField
+                    id={`${id}-wall`}
+                    label="On the"
+                    value={stripe.wall}
+                    onChange={(event) =>
+                        onChange({
+                            wall: event.target.value as WallStripe["wall"],
+                            offset: 0,
+                        })
+                    }
+                    options={walls}
+                />
+                <div className="grid gap-1.5 text-sm">
+                    <label
+                        htmlFor={`${id}-colour`}
+                        className="font-medium text-espresso"
+                    >
+                        Colour
+                    </label>
+                    <div className="flex items-center gap-2">
+                        <input
+                            id={`${id}-colour`}
+                            type="color"
+                            value={stripe.colour}
+                            onChange={(event) =>
+                                onChange({ colour: event.target.value })
+                            }
+                            className="size-11 shrink-0 cursor-pointer rounded-[6px] border border-hairline bg-paper p-1"
+                        />
+                        <button
+                            type="button"
+                            aria-pressed={isPicking}
+                            onClick={onPick}
+                            className={cn(
+                                "inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:outline-none",
+                                isPicking
+                                    ? "bg-brand text-paper"
+                                    : "bg-paper text-espresso ring-1 ring-hairline ring-inset hover:bg-espresso/[0.06]",
+                            )}
+                            data-test={`pick-stripe-${index}`}
+                        >
+                            <Pipette className="size-3.5" aria-hidden="true" />
+                            {isPicking ? "Click the photo" : "Pick from photo"}
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+                {sliders.map((slider) => (
+                    <label
+                        key={slider.field}
+                        className="grid gap-1.5 text-sm"
+                        htmlFor={`${id}-${slider.field}`}
+                    >
+                        <span className="flex justify-between gap-2">
+                            <span className="font-medium text-espresso">
+                                {slider.label}
+                            </span>
+                            <span className="text-umber tabular-nums">
+                                {slider.shown}
+                            </span>
+                        </span>
+                        <input
+                            id={`${id}-${slider.field}`}
+                            type="range"
+                            min={slider.min}
+                            max={slider.max}
+                            step={slider.step}
+                            value={stripe[slider.field]}
+                            onChange={(event) =>
+                                onChange({
+                                    [slider.field]: Number(event.target.value),
+                                })
+                            }
+                            className="accent-brand"
+                        />
+                    </label>
+                ))}
             </div>
             <FieldError id={`${id}-error`} message={error} />
         </li>

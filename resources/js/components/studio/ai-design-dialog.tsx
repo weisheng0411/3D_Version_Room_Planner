@@ -11,6 +11,7 @@ import type { FormEvent } from 'react';
 import { useEffect, useState } from 'react';
 import { SiteButton } from '@/components/site/site-button';
 import { FieldError } from '@/components/site/site-field';
+import { BUDGET_PREVIEW } from '@/components/studio/budget-picker';
 import { display } from '@/components/site/site-text';
 import {
     Dialog,
@@ -266,6 +267,7 @@ export default function AiDesignDialog({
                                 label="Budget"
                                 hint="For the whole room, including furniture already in it"
                                 choices={choices.budgets}
+                                preview={BUDGET_PREVIEW}
                                 selected={[http.data.budget]}
                                 onToggle={(value) => {
                                     http.setData('budget', value);
@@ -526,6 +528,7 @@ function ChoiceGroup({
     selected,
     onToggle,
     error,
+    preview,
 }: {
     label: string;
     hint: string;
@@ -533,8 +536,18 @@ function ChoiceGroup({
     selected: string[];
     onToggle: (value: string) => void;
     error?: string;
+    /** Show only this many choices (and any chosen one) until "View all". */
+    preview?: number;
 }) {
     const id = `ai-${label.toLowerCase().replace(/[^a-z]+/g, '-')}`;
+    const [showAll, setShowAll] = useState(false);
+    const shown =
+        preview === undefined || showAll
+            ? choices
+            : choices.filter(
+                  (choice, index) =>
+                      index < preview || selected.includes(choice.value),
+              );
 
     return (
         <fieldset
@@ -546,7 +559,7 @@ function ChoiceGroup({
                 <span className="text-xs font-normal text-umber">{hint}</span>
             </legend>
             <div className="flex flex-wrap gap-2">
-                {choices.map((choice) => {
+                {shown.map((choice) => {
                     const isSelected = selected.includes(choice.value);
 
                     return (
@@ -572,6 +585,15 @@ function ChoiceGroup({
                         </button>
                     );
                 })}
+                {shown.length < choices.length && (
+                    <button
+                        type="button"
+                        onClick={() => setShowAll(true)}
+                        className="inline-flex h-10 items-center rounded-full px-4 text-sm font-medium text-brand hover:bg-brand/[0.06] focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:outline-none"
+                    >
+                        View all
+                    </button>
+                )}
             </div>
             <FieldError id={`${id}-error`} message={error} />
         </fieldset>

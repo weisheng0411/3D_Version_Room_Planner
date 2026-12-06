@@ -1,6 +1,6 @@
 import { Head, router } from '@inertiajs/react';
 import {
-    ArrowRight,
+    ArrowDown,
     ChevronDown,
     Move,
     Plus,
@@ -9,9 +9,11 @@ import {
     Search,
     Sparkles,
     Trash2,
+    TriangleAlert,
     Undo2,
     X,
 } from 'lucide-react';
+import type { DragEvent } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SiteButton } from '@/components/site/site-button';
 import AiDesignDialog from '@/components/studio/ai-design-dialog';
@@ -19,13 +21,17 @@ import type {
     DesignChoices,
     SuggestedItem,
 } from '@/components/studio/ai-design-dialog';
-import CatalogTile from '@/components/studio/catalog-tile';
+import CatalogTile, {
+    PRODUCT_DRAG_TYPE,
+} from '@/components/studio/catalog-tile';
 import {
     ConditionBadge,
     SampleBadge,
 } from '@/components/studio/product-badges';
 import ProductDetailDialog from '@/components/studio/product-detail-dialog';
+import BudgetPicker from '@/components/studio/budget-picker';
 import ProjectActions from '@/components/studio/project-actions';
+import ModelThumbnail from '@/components/three/model-thumbnail';
 import { formatMoney } from '@/lib/money';
 import { initialPlacement } from '@/lib/three/collision';
 import type {
@@ -54,6 +60,11 @@ const PRESET_ANGLES = [0, 90, 180, 270] as const;
 
 /** Contact closer than 5 mm counts as touching the wall, not passing it; positions are kept to the millimetre. */
 const WALL_TOLERANCE = 0.005;
+/** How far the arrow keys move a piece, in metres; with Shift, the finer step. */
+const NUDGE = 0.05;
+const FINE_NUDGE = 0.01;
+/** How far Q and E turn a piece, in degrees. */
+const TURN_STEP = 15;
 /** How many changes can be undone. */
 const UNDO_STEPS = 50;
 
@@ -62,6 +73,15 @@ const MAX_ALTERNATIVES = 3;
 
 /** A swap may be at most this much bigger, so it still fits where the piece stands. */
 const SWAP_SIZE_TOLERANCE = 1.1;
+/** …and at most this much smaller, so it still does the same job (an armchair is not swapped for a stool). */
+const SWAP_MIN_SIZE = 0.7;
+
+/** Whether a size is close enough to the current one for a swap. */
+function similarSize(size: number, current: number): boolean {
+    return (
+        size <= current * SWAP_SIZE_TOLERANCE && size >= current * SWAP_MIN_SIZE
+    );
+}
 
 type Alternative = {
     pieceKey: string;
@@ -71,8 +91,9 @@ type Alternative = {
 };
 
 /**
- * Cheaper pieces of the same kind and about the same size for what is in
- * the room, biggest saving first, one per product.
+ * Cheaper pieces of the same kind and about the same size (length, width
+ * and height) for what is in the room, biggest saving first, one per
+ * product.
  */
 function cheaperAlternatives(
     pieces: PieceState[],
@@ -96,9 +117,9 @@ function cheaperAlternatives(
                     product.model_url &&
                     product.category === current.category &&
                     product.price < current.price &&
-                    product.length_m <=
-                        current.length_m * SWAP_SIZE_TOLERANCE &&
-                    product.width_m <= current.width_m * SWAP_SIZE_TOLERANCE,
+                    similarSize(product.length_m, current.length_m) &&
+                    similarSize(product.width_m, current.width_m) &&
+                    similarSize(product.height_m, current.height_m),
             )
             .sort((a, b) => a.price - b.price)[0];
 
@@ -396,7 +417,15 @@ export default function ShowProject({
         setDirty(true);
     }
 
-    function addFromCatalog(product: Product) {
+    /**
+     * Put a catalogue piece in the room: where it was dropped, or near the
+     * middle when added with +. If that spot is taken, the nearest clear
+     * spot is used.
+     */
+    function addFromCatalog(
+        product: Product,
+        at: { x: number; z: number } | null = null,
+    ) {
         const room = scene?.room?.bounds;
         const model = models.get(product.id);
 
@@ -422,7 +451,13 @@ export default function ShowProject({
                     : [];
             });
             const { x, y, z } = initialPlacement(
-                { ...model, x: 0, y: room.floor, z: 0, rotation: 0 },
+                {
+                    ...model,
+                    x: at?.x ?? 0,
+                    y: room.floor,
+                    z: at?.z ?? 0,
+                    rotation: 0,
+                },
                 room,
                 occupied,
             );
@@ -445,6 +480,32 @@ export default function ShowProject({
         setSelected(key);
         setDirty(true);
         setPreviewing(null);
+    }
+
+    const [isDropTarget, setIsDropTarget] = useState(false);
+
+    function isProductDrag(event: DragEvent<HTMLElement>): boolean {
+        return event.dataTransfer.types.includes(PRODUCT_DRAG_TYPE);
+    }
+
+    function dropPiece(event: DragEvent<HTMLElement>) {
+        setIsDropTarget(false);
+
+        if (!isProductDrag(event)) {
+            return;
+        }
+
+        event.preventDefault();
+        const product = productsMap.get(
+            Number(event.dataTransfer.getData(PRODUCT_DRAG_TYPE)),
+        );
+
+        if (product) {
+            addFromCatalog(
+                product,
+                scene?.floorPointAt(event.clientX, event.clientY) ?? null,
+            );
+        }
     }
 
     /**
@@ -546,6 +607,8 @@ export default function ShowProject({
     undoRef.current = undo;
     const selectedRef = useRef(selected);
     selectedRef.current = selected;
+    const sceneRef = useRef(scene);
+    sceneRef.current = scene;
 
     useEffect(() => {
         const handleBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -599,6 +662,34 @@ export default function ShowProject({
                 !document.activeElement?.matches('input, textarea, select')
             ) {
                 removePiece(selectedRef.current);
+            }
+
+            // Arrow keys nudge the selected piece (Shift for a finer step); Q and E turn it.
+            if (
+                !selectedRef.current ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.altKey ||
+                document.activeElement?.matches('input, textarea, select')
+            ) {
+                return;
+            }
+
+            const step = event.shiftKey ? FINE_NUDGE : NUDGE;
+            const moves: Record<string, [number, number]> = {
+                ArrowUp: [0, step],
+                ArrowDown: [0, -step],
+                ArrowLeft: [-step, 0],
+                ArrowRight: [step, 0],
+            };
+
+            if (moves[event.key]) {
+                event.preventDefault();
+                sceneRef.current?.nudge(...moves[event.key]);
+            } else if (event.key.toLowerCase() === 'q') {
+                sceneRef.current?.turnBy(TURN_STEP);
+            } else if (event.key.toLowerCase() === 'e') {
+                sceneRef.current?.turnBy(-TURN_STEP);
             }
         }
 
@@ -740,7 +831,41 @@ export default function ShowProject({
                 <section
                     ref={hostRef}
                     className="relative min-h-[28rem] overflow-hidden rounded-[6px] border border-hairline bg-sand/60 lg:max-h-[calc(100vh-11rem)]"
+                    onDragOver={(event) => {
+                        if (isProductDrag(event)) {
+                            event.preventDefault();
+                            event.dataTransfer.dropEffect = 'copy';
+                            setIsDropTarget(true);
+                        }
+                    }}
+                    onDragLeave={(event) => {
+                        if (
+                            !event.currentTarget.contains(
+                                event.relatedTarget as Node | null,
+                            )
+                        ) {
+                            setIsDropTarget(false);
+                        }
+                    }}
+                    onDrop={dropPiece}
                 >
+                    {selected && !isDropTarget && (
+                        <p className="pointer-events-none absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-espresso/80 px-4 py-1.5 text-center text-xs whitespace-nowrap text-paper">
+                            {mode === 'translate'
+                                ? 'Drag the piece to move it · arrow keys to nudge · Q / E to turn'
+                                : 'Drag the ring to turn it · Q / E turns 15°'}
+                        </p>
+                    )}
+                    {isDropTarget && (
+                        <div
+                            className="pointer-events-none absolute inset-0 z-20 grid place-items-end justify-center rounded-[6px] border-2 border-dashed border-brand bg-brand/[0.06] p-6"
+                            aria-hidden="true"
+                        >
+                            <span className="rounded-full bg-espresso px-4 py-2 text-sm text-paper shadow-sm">
+                                Drop to place it here
+                            </span>
+                        </div>
+                    )}
                     <div
                         className="absolute top-3 left-3 z-10 flex flex-wrap gap-1"
                         role="group"
@@ -752,7 +877,7 @@ export default function ShowProject({
                             onClick={() => setMode('translate')}
                             aria-pressed={mode === 'translate'}
                             aria-label="Move"
-                            title="Move"
+                            title="Move: drag a piece across the floor"
                         >
                             <Move className="size-4" aria-hidden="true" />
                         </SiteButton>
@@ -843,11 +968,13 @@ export default function ShowProject({
                                     </label>
                                 </dt>
                                 <dd className="w-44 min-w-0">
-                                    <BudgetSelect
+                                    <BudgetPicker
+                                        id="project-budget"
                                         value={project.budget_range ?? ''}
                                         options={designChoices.budgets}
                                         disabled={savingBudget}
                                         onChange={changeBudget}
+                                        className="h-9 bg-canvas pr-2 pl-2.5 text-sm font-medium"
                                     />
                                 </dd>
                             </div>
@@ -943,6 +1070,14 @@ export default function ShowProject({
                         </div>
                     </div>
 
+                    {over && budgetLimit !== null && (
+                        <BudgetSavings
+                            overBy={total - budgetLimit}
+                            alternatives={alternatives}
+                            onSwap={swapPiece}
+                        />
+                    )}
+
                     {selectedProduct ? (
                         <PieceInfo
                             product={selectedProduct}
@@ -1007,12 +1142,6 @@ export default function ShowProject({
                         </SiteButton>
                     </div>
                 </div>
-                {alternatives.length > 0 && (
-                    <AlternativeList
-                        alternatives={alternatives}
-                        onSwap={swapPiece}
-                    />
-                )}
             </footer>
 
             <AiDesignDialog
@@ -1157,46 +1286,6 @@ function CompactSelect({
     );
 }
 
-/** The budget range picked for the project, saved as soon as it changes. */
-function BudgetSelect({
-    value,
-    options,
-    disabled,
-    onChange,
-}: {
-    value: string;
-    options: Array<{ value: string; label: string }>;
-    disabled: boolean;
-    onChange: (value: string) => void;
-}) {
-    return (
-        <div className="relative min-w-0">
-            <select
-                id="project-budget"
-                value={value}
-                disabled={disabled}
-                onChange={(event) => onChange(event.target.value)}
-                className="h-9 w-full min-w-0 appearance-none truncate rounded-[6px] border border-hairline bg-canvas pr-7 pl-2.5 text-right text-sm font-medium text-espresso focus:border-espresso/60 focus:outline-none disabled:opacity-60"
-            >
-                {value === '' && (
-                    <option value="" disabled>
-                        Choose a budget
-                    </option>
-                )}
-                {options.map((option) => (
-                    <option key={option.value} value={option.value}>
-                        {option.label}
-                    </option>
-                ))}
-            </select>
-            <ChevronDown
-                className="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-umber/70"
-                aria-hidden="true"
-            />
-        </div>
-    );
-}
-
 /**
  * Your budget and the current total side by side, with a bar showing how
  * much of the budget the room uses.
@@ -1277,64 +1366,119 @@ function BudgetSummary({
 }
 
 /** Cheaper pieces of the same kind that bring the room back towards its budget. */
-function AlternativeList({
+function BudgetSavings({
+    overBy,
     alternatives,
     onSwap,
 }: {
+    overBy: number;
     alternatives: Alternative[];
     onSwap: (pieceKey: string, productId: number) => void;
 }) {
     return (
         <section
             aria-label="Cheaper alternatives"
-            className="mt-3 grid gap-2 border-t border-hairline pt-3"
+            className="grid min-w-0 gap-4 rounded-[6px] border border-warning/30 bg-paper p-4"
+            data-test="budget-savings"
         >
-            <h2 className="font-mono text-[11px] tracking-[0.16em] text-umber uppercase">
-                Recommended alternatives to save money
-            </h2>
-            <ul className="flex gap-2 overflow-x-auto pb-1">
-                {alternatives.map((alternative) => (
-                    <li
-                        key={alternative.pieceKey}
-                        className="flex min-w-[18rem] shrink-0 items-center gap-3 rounded-[6px] border border-hairline bg-paper px-3 py-2 text-sm"
-                    >
-                        <span className="grid min-w-0 flex-1 gap-0.5">
-                            <span className="flex min-w-0 items-center gap-1.5">
-                                <span className="truncate text-umber line-through">
-                                    {alternative.current.name}
-                                </span>
-                                <ArrowRight
-                                    className="size-3.5 shrink-0 text-umber"
+            <div className="grid gap-1">
+                <h2 className="font-mono text-[11px] tracking-[0.16em] text-umber uppercase">
+                    Recommended alternatives
+                </h2>
+                <p className="flex items-center gap-1.5 text-sm font-medium text-warning tabular-nums">
+                    <TriangleAlert
+                        className="size-4 shrink-0"
+                        aria-hidden="true"
+                    />
+                    You are {formatMoney(overBy)} over budget.
+                </p>
+            </div>
+
+            {alternatives.length === 0 ? (
+                <p className="text-sm text-umber">
+                    No cheaper piece of the same kind and size is listed yet.
+                    Remove a piece, or choose a higher budget.
+                </p>
+            ) : (
+                <ul className="grid gap-4">
+                    {alternatives.map((alternative) => {
+                        return (
+                            <li
+                                key={alternative.pieceKey}
+                                className="grid gap-3 border-t border-hairline pt-4 first:border-t-0 first:pt-0"
+                            >
+                                <SwapProduct
+                                    label="In your room"
+                                    product={alternative.current}
+                                />
+                                <ArrowDown
+                                    className="mx-auto size-4 text-umber"
                                     aria-hidden="true"
                                 />
-                                <span className="truncate font-medium">
-                                    {alternative.replacement.name}
-                                </span>
-                            </span>
-                            <span className="text-xs text-umber tabular-nums">
-                                {formatMoney(alternative.replacement.price)} ·
-                                save{' '}
-                                <span className="font-medium text-brand">
-                                    {formatMoney(alternative.saving)}
-                                </span>
-                            </span>
-                        </span>
-                        <SiteButton
-                            type="button"
-                            variant="light"
-                            scale="md"
-                            onClick={() =>
-                                onSwap(
-                                    alternative.pieceKey,
-                                    alternative.replacement.id,
-                                )
-                            }
-                        >
-                            Swap
-                        </SiteButton>
-                    </li>
-                ))}
-            </ul>
+                                <SwapProduct
+                                    label="Cheaper choice"
+                                    product={alternative.replacement}
+                                    saving={alternative.saving}
+                                />
+                                <SiteButton
+                                    type="button"
+                                    variant="dark"
+                                    className="w-full"
+                                    onClick={() =>
+                                        onSwap(
+                                            alternative.pieceKey,
+                                            alternative.replacement.id,
+                                        )
+                                    }
+                                    data-test={`swap-${alternative.replacement.id}`}
+                                >
+                                    Replace item
+                                </SiteButton>
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
         </section>
+    );
+}
+
+function SwapProduct({
+    label,
+    product,
+    saving,
+}: {
+    label: string;
+    product: Product;
+    saving?: number;
+}) {
+    return (
+        <div className="flex min-w-0 items-center gap-3">
+            <ModelThumbnail
+                url={product.model_url}
+                imageUrl={product.thumbnail_url}
+                size={{
+                    length: product.length_m,
+                    width: product.width_m,
+                    height: product.height_m,
+                }}
+                alt=""
+                className="size-16 shrink-0 rounded-[6px] ring-1 ring-hairline ring-inset"
+            />
+            <div className="grid min-w-0 gap-0.5 text-sm">
+                <span className="font-mono text-[10px] tracking-[0.14em] text-umber uppercase">
+                    {label}
+                </span>
+                <span className="font-medium break-words">{product.name}</span>
+                <span className="text-umber tabular-nums">
+                    {formatMoney(product.price)}
+                    {saving !== undefined && (
+                        <span className="ml-2 font-medium text-emerald-700">
+                            Save {formatMoney(saving)}
+                        </span>
+                    )}
+                </span>
+            </div>
+        </div>
     );
 }

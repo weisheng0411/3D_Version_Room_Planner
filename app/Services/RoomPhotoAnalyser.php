@@ -19,7 +19,7 @@ class RoomPhotoAnalyser
     public function __construct(protected GeminiService $gemini) {}
 
     /**
-     * @return array{is_room: bool, room_type: string, summary: string, length: float, width: float, height: float, floor_plan: array{cell: float, rows: list<string>}|null, style: array{wall_colour: string, floor: string, openings: list<array{type: string, wall: string, offset: float, width: float, height: float, bottom: float}>}}
+     * @return array{is_room: bool, room_type: string, summary: string, length: float, width: float, height: float, floor_plan: array{cell: float, rows: list<string>}|null, style: array{wall_colour: string, wall_colours: array{back: string, left: string, right: string, front: string}, wall_stripes: list<array{wall: string, colour: string, offset: float, height: float, angle: float, thickness: float}>, floor: string, openings: list<array{type: string, wall: string, offset: float, width: float, height: float, bottom: float}>}}
      *
      * @throws AiServiceException
      */
@@ -57,6 +57,28 @@ class RoomPhotoAnalyser
             ->values()
             ->all();
 
+        // Stripes use the same positions along a wall as openings. On a side wall the photo's
+        // "towards the back" is towards -z, so a stripe rising that way gets a negative angle.
+        $stripes = collect(is_array($answer['wall_stripes'] ?? null) ? $answer['wall_stripes'] : [])
+            ->filter(fn ($stripe) => is_array($stripe))
+            ->map(function (array $stripe) use ($length, $width) {
+                $position = $this->between($stripe['position'] ?? null, 0.0, 1.0, 0.5);
+                $wall = $stripe['wall'] ?? null;
+                $isSideWall = in_array($wall, ['left', 'right'], true);
+                $angle = $this->between($stripe['angle_deg'] ?? null, -90.0, 90.0, 0.0);
+
+                return [
+                    'wall' => $wall,
+                    'colour' => $stripe['colour'] ?? null,
+                    'offset' => $isSideWall ? (0.5 - $position) * $width : ($position - 0.5) * $length,
+                    'height' => $stripe['height_m'] ?? null,
+                    'angle' => $isSideWall ? -$angle : $angle,
+                    'thickness' => $stripe['thickness_m'] ?? null,
+                ];
+            })
+            ->values()
+            ->all();
+
         return [
             'is_room' => (bool) ($answer['is_room'] ?? true),
             'room_type' => Str::limit(is_string($answer['room_type'] ?? null) ? trim($answer['room_type']) : '', 40),
@@ -75,6 +97,8 @@ class RoomPhotoAnalyser
                 : null,
             'style' => RoomStyle::normalise([
                 'wall_colour' => $answer['wall_colour'] ?? null,
+                'wall_colours' => $answer['wall_colours'] ?? null,
+                'wall_stripes' => $stripes,
                 'floor' => $answer['floor'] ?? null,
                 'openings' => $openings,
             ], $length, $width, $height),
@@ -98,6 +122,13 @@ class RoomPhotoAnalyser
         A photo cannot be measured exactly, so estimate from things of known size: an interior door is about 2.1 m high and 0.8 to 0.9 m wide, ceilings in Malaysian homes are usually 2.7 to 3.0 m, floor tiles are often 0.6 m square, wood floor planks about 0.2 m wide, a light switch sits about 1.2 m up, a single bed is 0.9 m wide. The customer checks and corrects your numbers.
 
         wall_colour: the main wall colour as a hex code such as #c8c6cc, as it would look in even daylight; ignore shadows and bright sunlight patches.
+        wall_colours: the colour of each wall (back, left, right, front) the same way. Walls are often painted differently, such as a dark wall next to an orange feature wall, so look at each wall on its own and give the colour covering most of it, not the colour of the room as a whole. Use wall_colour for a wall the photo does not show.
+        wall_stripes: painted stripes, bands or blocks of another colour across a wall, such as yellow diagonal stripes on a grey wall or a coloured band along the middle. Not windows, doors, furniture, shadows or light. Leave the list empty when the walls are plain. For each, up to 8:
+        - wall: back, left, right or front.
+        - colour: hex code, as it would look in even daylight.
+        - position and height_m: one point on the stripe's centre line. position is along the wall from 0 to 1, the same as for openings; height_m is how high that point is above the floor.
+        - angle_deg: the stripe's slope as if you stood facing that wall: 0 is level, 90 upright; positive when it rises towards the 1 end of the wall, negative when it falls.
+        - thickness_m: how wide the stripe is, measured across it.
         floor: the closest of light_wood, dark_wood, tile, concrete, carpet.
 
         openings: every window and door you can see. For each:
@@ -132,6 +163,26 @@ class RoomPhotoAnalyser
                 'width_m' => ['type' => 'number'],
                 'height_m' => ['type' => 'number'],
                 'wall_colour' => ['type' => 'string', 'description' => 'Hex colour such as #c8c6cc.'],
+                'wall_colours' => [
+                    'type' => 'object',
+                    'properties' => array_fill_keys(RoomStyle::WALLS, ['type' => 'string', 'description' => 'Hex colour such as #c8c6cc.']),
+                    'required' => RoomStyle::WALLS,
+                ],
+                'wall_stripes' => [
+                    'type' => 'array',
+                    'items' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'wall' => ['type' => 'string', 'enum' => RoomStyle::WALLS],
+                            'colour' => ['type' => 'string', 'description' => 'Hex colour such as #e0a030.'],
+                            'position' => ['type' => 'number'],
+                            'height_m' => ['type' => 'number'],
+                            'angle_deg' => ['type' => 'number'],
+                            'thickness_m' => ['type' => 'number'],
+                        ],
+                        'required' => ['wall', 'colour', 'position', 'height_m', 'angle_deg', 'thickness_m'],
+                    ],
+                ],
                 'floor' => ['type' => 'string', 'enum' => array_column(FloorFinish::cases(), 'value')],
                 'shape' => ['type' => 'string', 'enum' => ['rectangle', 'l_shape']],
                 'missing_corner' => ['type' => 'string', 'enum' => FloorPlan::CORNERS],
@@ -153,7 +204,7 @@ class RoomPhotoAnalyser
                     ],
                 ],
             ],
-            'required' => ['is_room', 'room_type', 'summary', 'length_m', 'width_m', 'height_m', 'wall_colour', 'floor', 'shape', 'openings'],
+            'required' => ['is_room', 'room_type', 'summary', 'length_m', 'width_m', 'height_m', 'wall_colour', 'wall_colours', 'wall_stripes', 'floor', 'shape', 'openings'],
         ];
     }
 

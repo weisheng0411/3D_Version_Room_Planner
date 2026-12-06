@@ -1,7 +1,11 @@
 import { Plus } from 'lucide-react';
 import ModelThumbnail from '@/components/three/model-thumbnail';
 import { formatMoney } from '@/lib/money';
+import { cn } from '@/lib/utils';
 import type { Product } from '@/types';
+
+/** The drag data type a catalogue piece carries; its value is the product id. */
+export const PRODUCT_DRAG_TYPE = 'application/x-planova-product';
 
 type Props = {
     product: Product;
@@ -11,11 +15,28 @@ type Props = {
 
 /**
  * A compact catalogue square for the room editor: the piece, its name and
- * price. The full details wait until the piece is opened or placed.
+ * price. The full details wait until the piece is opened or placed. A
+ * piece with a model can be dragged into the room, or added with +.
  */
 export default function CatalogTile({ product, onPreview, onAdd }: Props) {
     return (
-        <article className="group relative grid min-w-0 content-start gap-2">
+        <article
+            className={cn(
+                'group relative grid min-w-0 content-start gap-2',
+                product.model_url && 'cursor-grab active:cursor-grabbing',
+            )}
+            draggable={Boolean(product.model_url)}
+            onDragStart={(event) => {
+                event.dataTransfer.setData(
+                    PRODUCT_DRAG_TYPE,
+                    String(product.id),
+                );
+                event.dataTransfer.effectAllowed = 'copy';
+            }}
+            title={
+                product.model_url ? 'Drag into the room, or press +' : undefined
+            }
+        >
             <button
                 type="button"
                 onClick={onPreview}

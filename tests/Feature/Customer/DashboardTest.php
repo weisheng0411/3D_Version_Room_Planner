@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Customer;
 
+use App\Enums\DesignBudget;
+use App\Enums\ProductCategory;
 use App\Models\DesignProject;
 use App\Models\Product;
 use App\Models\ProjectItem;
@@ -108,5 +110,40 @@ class DashboardTest extends TestCase
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->where('projectCount', 7)
                 ->has('recentProjects', 6));
+    }
+
+    public function test_the_dashboard_sums_up_rooms_budgets_and_spending(): void
+    {
+        $customer = User::factory()->create();
+        $sofa = Product::factory()->published()->create(['price' => 1500, 'category' => ProductCategory::Sofa]);
+        $chair = Product::factory()->published()->create(['price' => 200, 'category' => ProductCategory::Chair]);
+        $room = fn (array $attributes) => DesignProject::factory()->for($customer, 'customer')->create($attributes);
+        $overBudget = $room(['name' => 'Living room', 'budget_range' => DesignBudget::UnderOneThousand]);
+        $withinBudget = $room(['name' => 'Study', 'budget_range' => DesignBudget::OneToThreeThousand, 'conflict_count' => 2]);
+        $empty = $room(['name' => 'Spare room', 'budget_range' => DesignBudget::NoLimit]);
+        ProjectItem::factory()->for($overBudget, 'project')->for($sofa)->create();
+        ProjectItem::factory()->for($withinBudget, 'project')->for($chair)->count(2)->create();
+        DesignProject::factory()->create();
+
+        $this->actingAs($customer)
+            ->get(route('customer.dashboard'))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('stats', [
+                    'rooms' => 3,
+                    'pieces' => 3,
+                    'plannedValue' => 1900,
+                    'budgeted' => 2,
+                    'withinBudget' => 1,
+                    'fitIssues' => 2,
+                ])
+                ->where('attention', [
+                    ['project_id' => $overBudget->id, 'name' => 'Living room', 'issue' => 'RM 500 over the Below RM1,000 budget.', 'action' => 'Find savings', 'href' => route('customer.projects.show', $overBudget), 'tone' => 'warning'],
+                    ['project_id' => $withinBudget->id, 'name' => 'Study', 'issue' => '2 pieces go through a wall, floor or ceiling.', 'action' => 'Fix layout', 'href' => route('customer.projects.show', $withinBudget), 'tone' => 'warning'],
+                    ['project_id' => $empty->id, 'name' => 'Spare room', 'issue' => 'Empty room. Add furniture, or let the AI design it.', 'action' => 'Add furniture', 'href' => route('customer.projects.show', $empty), 'tone' => 'brand'],
+                ])
+                ->where('spending', [
+                    ['category' => 'sofa', 'label' => ProductCategory::Sofa->label(), 'amount' => 1500, 'pieces' => 1],
+                    ['category' => 'chair', 'label' => ProductCategory::Chair->label(), 'amount' => 400, 'pieces' => 2],
+                ]));
     }
 }

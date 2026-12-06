@@ -142,6 +142,9 @@ class Product extends Model
         $media = app(PublicMedia::class);
         $path = $this->photo_path;
 
+        // Each sample's photo is named after its model file: the base model's
+        // name for a piece in its own colours, or the piece's slug for a
+        // repainted one, so every sample shows a photo in its own colours.
         if ($path === null && $this->is_sample && $this->model_path !== null) {
             $sample = 'images/marketplace/'.pathinfo($this->model_path, PATHINFO_FILENAME).'.jpg';
 

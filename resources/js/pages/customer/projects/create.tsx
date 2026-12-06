@@ -4,7 +4,8 @@ import type { FormEvent } from 'react';
 import { useEffect, useMemo } from 'react';
 import FileDrop from '@/components/provider/file-drop';
 import { SiteButton } from '@/components/site/site-button';
-import { SelectField, TextField } from '@/components/site/site-field';
+import { FieldError, TextField } from '@/components/site/site-field';
+import BudgetPicker from '@/components/studio/budget-picker';
 import PageHeader from '@/components/studio/page-header';
 import FloorPlanGrid from '@/components/studio/floor-plan-grid';
 import { fitPlan, isConnected } from '@/lib/floor-plan';
@@ -262,17 +263,29 @@ export default function CreateProject({ budgets }: Props) {
                             </fieldset>
                         )}
 
-                        <SelectField
-                            id="budget_range"
-                            label="Budget"
-                            value={form.data.budget_range}
-                            onChange={(event) =>
-                                form.setData('budget_range', event.target.value)
-                            }
-                            options={budgets}
-                            placeholder="Choose a budget (optional)"
-                            error={form.errors.budget_range}
-                        />
+                        <div className="grid gap-2">
+                            <label
+                                htmlFor="budget_range"
+                                className="text-sm font-medium text-espresso"
+                            >
+                                Budget
+                            </label>
+                            <BudgetPicker
+                                id="budget_range"
+                                value={form.data.budget_range}
+                                options={budgets}
+                                onChange={(value) =>
+                                    form.setData('budget_range', value)
+                                }
+                                placeholder="Choose a budget (optional)"
+                                invalid={Boolean(form.errors.budget_range)}
+                                className="h-12 px-4 text-base sm:text-[15px]"
+                            />
+                            <FieldError
+                                id="budget_range-error"
+                                message={form.errors.budget_range}
+                            />
+                        </div>
 
                         <SiteButton
                             type="submit"
