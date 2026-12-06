@@ -1,19 +1,7 @@
-import {
-    Archive,
-    Armchair,
-    BedDouble,
-    Check,
-    Flower2,
-    LampDesk,
-    LampFloor,
-    Plus,
-    RectangleHorizontal,
-    Sofa,
-    UtensilsCrossed,
-} from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+import { Check, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { FieldError } from '@/components/site/site-field';
+import { categoryIcon } from '@/lib/category-icons';
 import { cn } from '@/lib/utils';
 import type { Option } from '@/types';
 
@@ -56,18 +44,6 @@ export function CharacterCount({ value, max }: { value: string; max: number }) {
     );
 }
 
-const CATEGORY_ICONS: Record<string, LucideIcon> = {
-    sofa: Sofa,
-    chair: Armchair,
-    table: UtensilsCrossed,
-    bed: BedDouble,
-    storage: Archive,
-    desk: LampDesk,
-    lighting: LampFloor,
-    rug: RectangleHorizontal,
-    decor: Flower2,
-};
-
 /** The furniture types as picture tiles; one is chosen like a radio. */
 export function CategoryPicker({
     categories,
@@ -93,7 +69,7 @@ export function CategoryPicker({
                 )}
             >
                 {categories.map((category, index) => {
-                    const Icon = CATEGORY_ICONS[category.value] ?? Flower2;
+                    const Icon = categoryIcon(category.value);
                     const isChosen = value === category.value;
 
                     return (

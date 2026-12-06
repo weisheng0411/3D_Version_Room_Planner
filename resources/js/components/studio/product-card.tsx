@@ -35,7 +35,7 @@ export default function ProductCard({
         : 'Close 3D preview';
 
     return (
-        <article className="group grid content-start gap-4">
+        <article className="group flex h-full flex-col gap-4">
             {inlinePreview ? (
                 <div className="relative aspect-[4/3.6] overflow-hidden rounded-[6px] bg-paper">
                     {showingModel && product.model_url ? (
@@ -56,6 +56,22 @@ export default function ProductCard({
                             decoding="async"
                             className="size-full object-cover transition-transform duration-500 group-hover:scale-[1.03] motion-reduce:transition-none"
                         />
+                    ) : product.model_url ? (
+                        <button
+                            type="button"
+                            onClick={onPreview}
+                            tabIndex={-1}
+                            aria-hidden="true"
+                            className="size-full"
+                        >
+                            <ModelThumbnail
+                                url={product.model_url}
+                                imageUrl={product.thumbnail_url}
+                                size={size}
+                                alt=""
+                                className="size-full transition-transform duration-500 group-hover:scale-[1.03] motion-reduce:transition-none"
+                            />
+                        </button>
                     ) : (
                         <div className="grid size-full place-content-center justify-items-center gap-2 text-sm text-umber">
                             <ImageIcon className="size-6" aria-hidden="true" />
@@ -126,27 +142,34 @@ export default function ProductCard({
             )}
             <div className="grid gap-1.5">
                 <div className="flex items-baseline justify-between gap-4">
-                    <h2 className="font-serif text-2xl leading-tight">
+                    <h2
+                        className="line-clamp-1 font-serif text-2xl leading-tight"
+                        title={product.name}
+                    >
                         {product.name}
                     </h2>
                     <span className="shrink-0 font-medium tabular-nums">
                         {formatMoney(product.price)}
                     </span>
                 </div>
-                <p className="text-sm text-umber">
+                <p className="truncate text-sm text-umber">
                     {[product.brand, product.category_label]
                         .filter(Boolean)
                         .join(' · ')}
                 </p>
-                {product.description && (
-                    <p className="line-clamp-2 text-sm text-espresso/80">
-                        {product.description}
-                    </p>
-                )}
+                <p
+                    className="line-clamp-2 min-h-[2lh] text-sm text-espresso/80"
+                    title={product.description ?? undefined}
+                >
+                    {product.description}
+                </p>
                 {inlinePreview &&
                     product.is_second_hand &&
                     product.defect_notes && (
-                        <p className="text-sm text-umber">
+                        <p
+                            className="line-clamp-1 text-sm text-umber"
+                            title={product.defect_notes}
+                        >
                             <span className="font-medium">
                                 Wear and defects:
                             </span>{' '}
@@ -161,7 +184,7 @@ export default function ProductCard({
                     )}
                 </p>
             </div>
-            {children}
+            {children && <div className="mt-auto">{children}</div>}
         </article>
     );
 }
