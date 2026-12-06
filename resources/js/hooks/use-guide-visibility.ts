@@ -1,19 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
 
-/** Which guide: each role remembers its own choice. */
-export type GuideName = 'provider' | 'customer';
+/** Where the provider's choice is kept; other guides pass their own key. */
+export const PROVIDER_GUIDE_KEY = 'roomfit.provider-guide.hidden';
 
+export const CUSTOMER_GUIDE_KEY = 'roomfit.customer-guide.hidden';
 const CHANGE_EVENT = 'roomfit:guide-visibility';
 
 /**
  * Whether the person has hidden a getting-started guide. Remembered in this
- * browser, and kept in step between every place that guide shows.
+ * browser, and kept in step between the dashboard card and the strip.
  */
-export function useGuideVisibility(guide: GuideName = 'provider'): {
+export function useGuideVisibility(storageKey = PROVIDER_GUIDE_KEY): {
     isHidden: boolean;
     setHidden: (hidden: boolean) => void;
 } {
-    const storageKey = `roomfit.${guide}-guide.hidden`;
     const [isHidden, setIsHidden] = useState(false);
 
     useEffect(() => {

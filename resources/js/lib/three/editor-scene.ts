@@ -440,7 +440,11 @@ export class EditorScene {
         transform.showXYZE = false;
     }
 
-    private setRoom(info: RoomInfo): void {
+    /**
+     * Rooms built from a photo show their real floor, so the planning grid
+     * would only clutter it; other rooms get the grid.
+     */
+    private setRoom(info: RoomInfo, withGrid = true): void {
         this.room = info;
         const span = Math.max(info.size.length, info.size.width);
         const shadow = this.sun.shadow.camera;
@@ -455,9 +459,12 @@ export class EditorScene {
             new Vector3(0, -1, 0),
             info.bounds.ceiling - 0.03,
         );
-        this.roomGroup.add(
-            this.floorGrid(info.bounds, info.bounds.floor + 0.003),
-        );
+        if (withGrid) {
+            this.roomGroup.add(
+                this.floorGrid(info.bounds, info.bounds.floor + 0.003),
+            );
+        }
+
         this.frameRoom();
         this.callbacks.onRoom(info);
     }
@@ -553,18 +560,21 @@ export class EditorScene {
             }
         }
 
-        this.setRoom({
-            bounds: {
-                minX: -length / 2,
-                maxX: length / 2,
-                minZ: -width / 2,
-                maxZ: width / 2,
-                floor: 0,
-                ceiling: height,
+        this.setRoom(
+            {
+                bounds: {
+                    minX: -length / 2,
+                    maxX: length / 2,
+                    minZ: -width / 2,
+                    maxZ: width / 2,
+                    floor: 0,
+                    ceiling: height,
+                },
+                size: { length, width, height },
+                convertedFromCentimetres: false,
             },
-            size: { length, width, height },
-            convertedFromCentimetres: false,
-        });
+            style === null,
+        );
     }
 
     private loadUploadedRoom(url: string): void {

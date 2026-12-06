@@ -33,7 +33,7 @@ class RoomDesignSuggestionTest extends TestCase
     public function test_suggestions_are_checked_against_the_catalogue_laid_out_and_priced_from_the_database(): void
     {
         Http::preventStrayRequests();
-        $project = DesignProject::factory()->withBudget(1000)->create();
+        $project = DesignProject::factory()->create();
         $desk = Product::factory()->published()->sized(1.2, 0.6, 0.75)->create(['price' => 300, 'category' => ProductCategory::Desk]);
         $chair = Product::factory()->published()->secondHand()->sized(0.5, 0.5, 0.9)->create(['price' => 80, 'category' => ProductCategory::Chair]);
         $bed = Product::factory()->published()->sized(2.0, 1.6, 0.5)->create(['price' => 600, 'category' => ProductCategory::Bed]);
@@ -67,7 +67,7 @@ class RoomDesignSuggestionTest extends TestCase
 
         $response = $this->actingAs($project->customer)->postJson(
             route('customer.projects.design-suggestions', $project),
-            $this->payload(['room' => ['length' => 4.5, 'width' => 3.6, 'height' => 2.7], 'pieces' => [
+            $this->payload(['budget' => 'under_1000', 'room' => ['length' => 4.5, 'width' => 3.6, 'height' => 2.7], 'pieces' => [
                 ['product_id' => $bed->id, 'x' => 0, 'z' => 0, 'rotation' => 90, 'scale_x' => 1, 'scale_z' => 1],
             ]]),
         );
@@ -87,6 +87,7 @@ class RoomDesignSuggestionTest extends TestCase
                 'existing_items' => 600,
                 'total' => 980,
                 'budget' => 1000,
+                'budget_label' => 'Below RM1,000',
                 'remaining' => 20,
                 'is_over_budget' => false,
             ])
@@ -110,7 +111,7 @@ class RoomDesignSuggestionTest extends TestCase
     public function test_a_plan_over_budget_drops_optional_pieces_from_the_end_and_duplicates_are_removed(): void
     {
         Http::preventStrayRequests();
-        $project = DesignProject::factory()->withBudget(1000)->create();
+        $project = DesignProject::factory()->create();
         $sofa = Product::factory()->published()->sized(2.0, 0.9, 0.8)->create(['price' => 700, 'category' => ProductCategory::Sofa]);
         $table = Product::factory()->published()->sized(1.0, 0.5, 0.4)->create(['price' => 250, 'category' => ProductCategory::Table]);
         $rug = Product::factory()->published()->sized(2.0, 1.4, 0.01)->create(['price' => 200, 'category' => ProductCategory::Rug]);
@@ -131,7 +132,7 @@ class RoomDesignSuggestionTest extends TestCase
         ]);
 
         $this->actingAs($project->customer)
-            ->postJson(route('customer.projects.design-suggestions', $project), $this->payload())
+            ->postJson(route('customer.projects.design-suggestions', $project), $this->payload(['budget' => 'under_1000']))
             ->assertOk()
             ->assertJsonCount(1, 'options')
             ->assertJsonPath('options.0.title', 'Budget saver')
@@ -139,10 +140,59 @@ class RoomDesignSuggestionTest extends TestCase
             ->assertJsonPath('options.0.warnings', []);
     }
 
+    public function test_the_budget_covers_the_whole_room_so_furniture_already_there_uses_part_of_it(): void
+    {
+        Http::preventStrayRequests();
+        $project = DesignProject::factory()->create();
+        $sofa = Product::factory()->published()->sized(2.0, 0.9, 0.8)->create(['price' => 600, 'category' => ProductCategory::Sofa]);
+        $table = Product::factory()->published()->sized(1.0, 0.5, 0.4)->create(['price' => 250, 'category' => ProductCategory::Table]);
+        $rug = Product::factory()->published()->sized(2.0, 1.4, 0.01)->create(['price' => 200, 'category' => ProductCategory::Rug]);
+        $this->fakeGemini([
+            'options' => [[
+                'title' => 'Complete',
+                'concept' => '',
+                'zones' => [],
+                'tips' => [],
+                'items' => [
+                    ['product_id' => $table->id, 'spot' => 'any_wall', 'reason' => ''],
+                    ['product_id' => $rug->id, 'spot' => 'centre', 'reason' => ''],
+                ],
+            ]],
+            'missing_information' => [],
+        ]);
+
+        $this->actingAs($project->customer)
+            ->postJson(route('customer.projects.design-suggestions', $project), $this->payload(['budget' => 'under_1000', 'pieces' => [
+                ['product_id' => $sofa->id, 'x' => 0, 'z' => -1.3, 'rotation' => 0, 'scale_x' => 1, 'scale_z' => 1],
+            ]]))
+            ->assertOk()
+            ->assertJsonCount(1, 'options.0.items')
+            ->assertJsonPath('options.0.items.0.product_id', $table->id)
+            ->assertJsonPath('options.0.cost.total', 850)
+            ->assertJsonPath('options.0.cost.remaining', 150)
+            ->assertJsonPath('options.0.warnings', ["Left out {$rug->name} to stay within your budget."]);
+
+        Http::assertSent(fn (Request $request) => $this->sentRequest($request)['new_furniture_budget']['max_myr'] === 400);
+    }
+
+    public function test_no_design_is_asked_for_when_the_furniture_already_there_uses_the_whole_budget(): void
+    {
+        Http::preventStrayRequests();
+        $project = DesignProject::factory()->create();
+        $sofa = Product::factory()->published()->sized(2.0, 0.9, 0.8)->create(['price' => 1000, 'category' => ProductCategory::Sofa]);
+
+        $this->actingAs($project->customer)
+            ->postJson(route('customer.projects.design-suggestions', $project), $this->payload(['budget' => 'under_1000', 'pieces' => [
+                ['product_id' => $sofa->id, 'x' => 0, 'z' => -1.3, 'rotation' => 0, 'scale_x' => 1, 'scale_z' => 1],
+            ]]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['generation' => 'The furniture already in this room uses your whole Below RM1,000 budget. Choose a higher budget, or remove some pieces first.']);
+    }
+
     public function test_trimming_never_leaves_a_desk_without_its_chair(): void
     {
         Http::preventStrayRequests();
-        $project = DesignProject::factory()->withBudget(1000)->create();
+        $project = DesignProject::factory()->create();
         $sofa = Product::factory()->published()->sized(2.0, 0.9, 0.8)->create(['price' => 700, 'category' => ProductCategory::Sofa]);
         $desk = Product::factory()->published()->sized(1.2, 0.6, 0.75)->create(['price' => 250, 'category' => ProductCategory::Desk]);
         $chair = Product::factory()->published()->sized(0.5, 0.5, 0.9)->create(['price' => 100, 'category' => ProductCategory::Chair]);
@@ -164,7 +214,7 @@ class RoomDesignSuggestionTest extends TestCase
         ]);
 
         $this->actingAs($project->customer)
-            ->postJson(route('customer.projects.design-suggestions', $project), $this->payload())
+            ->postJson(route('customer.projects.design-suggestions', $project), $this->payload(['budget' => 'under_1000']))
             ->assertOk()
             ->assertJsonCount(1, 'options.0.items')
             ->assertJsonPath('options.0.items.0.product_id', $sofa->id)
@@ -210,38 +260,6 @@ class RoomDesignSuggestionTest extends TestCase
                 && $sent['room']['wall_colour'] === '#ffffff'
                 && $sent['room']['floor'] === 'Tiles';
         });
-    }
-
-    public function test_a_picked_piece_over_budget_is_kept_and_flagged_whatever_the_ai_says(): void
-    {
-        Http::preventStrayRequests();
-        $project = DesignProject::factory()->withBudget(500)->create();
-        $desk = Product::factory()->published()->sized(1.2, 0.6, 0.75)->create(['price' => 790.5]);
-        $lamp = Product::factory()->published()->sized(0.4, 0.4, 1.6)->create(['price' => 100]);
-        $this->fakeGemini([
-            'options' => [[
-                'title' => 'Study',
-                'concept' => 'Well within your budget.',
-                'zones' => [],
-                'tips' => [],
-                'items' => [
-                    ['product_id' => $desk->id, 'spot' => 'back_wall', 'reason' => ''],
-                    ['product_id' => $lamp->id, 'spot' => 'corner', 'reason' => ''],
-                ],
-            ]],
-            'missing_information' => [],
-        ]);
-
-        $this->actingAs($project->customer)
-            ->postJson(route('customer.projects.design-suggestions', $project), $this->payload(['required_products' => [$desk->id]]))
-            ->assertOk()
-            ->assertJsonCount(1, 'options.0.items')
-            ->assertJsonPath('options.0.cost.is_over_budget', true)
-            ->assertJsonPath('options.0.cost.remaining', -290.5)
-            ->assertJsonPath('options.0.warnings', [
-                "Left out {$lamp->name} to stay within your budget.",
-                'Over your budget by RM 290.50, using the listed prices.',
-            ]);
     }
 
     public function test_a_condition_preference_limits_the_catalogue(): void
@@ -310,14 +328,14 @@ class RoomDesignSuggestionTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_the_room_size_and_condition_are_required(): void
+    public function test_the_room_size_condition_colours_and_budget_are_required(): void
     {
         $project = DesignProject::factory()->create();
 
         $this->actingAs($project->customer)
             ->postJson(route('customer.projects.design-suggestions', $project), [])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors(['condition', 'colours', 'required_products', 'needs', 'room.length', 'room.width', 'room.height', 'pieces']);
+            ->assertJsonValidationErrors(['condition', 'colours', 'budget', 'room.length', 'room.width', 'room.height', 'pieces']);
     }
 
     public function test_only_the_offered_choices_are_accepted(): void
@@ -328,48 +346,62 @@ class RoomDesignSuggestionTest extends TestCase
         $this->actingAs($project->customer)
             ->postJson(route('customer.projects.design-suggestions', $project), $this->payload([
                 'style' => 'gothic',
-                'colours' => ['white', 'grey', 'black', 'pastel'],
-                'required_products' => [Product::factory()->create()->id],
-                'needs' => ['anything you like'],
+                'colours' => ['white', 'pastel'],
+                'budget' => 'cheap',
             ]))
             ->assertUnprocessable()
-            ->assertJsonValidationErrors(['style', 'colours', 'required_products.0', 'needs.0']);
+            ->assertJsonValidationErrors(['style', 'colours.1', 'budget']);
     }
 
-    public function test_picked_furniture_is_in_every_option_even_when_the_ai_leaves_it_out(): void
+    public function test_no_preference_cannot_be_picked_with_a_colour(): void
     {
         Http::preventStrayRequests();
         $project = DesignProject::factory()->create();
-        $sofa = Product::factory()->published()->secondHand()->sized(2.0, 0.9, 0.8)->create(['category' => ProductCategory::Sofa]);
-        $this->fakeGemini([
-            'options' => [[
-                'title' => 'Empty',
-                'concept' => '',
-                'zones' => [],
-                'tips' => [],
-                'items' => [],
-            ]],
-            'missing_information' => [],
-        ]);
 
         $this->actingAs($project->customer)
             ->postJson(route('customer.projects.design-suggestions', $project), $this->payload([
-                'condition' => 'new',
-                'required_products' => [$sofa->id],
+                'colours' => ['white', 'no_preference'],
             ]))
-            ->assertOk()
-            ->assertJsonPath('options.0.items.0.product_id', $sofa->id)
-            ->assertJsonPath('options.0.items.0.reason', 'You asked for this piece.')
-            ->assertJsonPath('options.0.warnings', []);
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['colours' => 'Choose colours or “No Preference”, not both.']);
+    }
 
-        Http::assertSent(function (Request $request) use ($sofa) {
-            $sent = json_decode(Str::after($request['contents'][0]['parts'][0]['text'], "\n"), true);
+    #[TestWith([['natural_wood', 'beige'], ['Natural Wood', 'Beige']])]
+    #[TestWith([['no_preference'], 'No preference'])]
+    public function test_the_ai_is_told_the_style_colours_condition_and_budget(array $colours, array|string $sentColours): void
+    {
+        Http::preventStrayRequests();
+        $project = DesignProject::factory()->create();
+        Product::factory()->published()->create(['price' => 2000]);
+        $this->fakeGemini(['options' => [], 'missing_information' => []]);
 
-            return $sent['preferences']['must_include_product_ids'] === [$sofa->id]
-                && $sent['preferences']['style'] === 'Cozy minimalist'
-                && $sent['preferences']['practical_needs'] === ['I work from home']
-                && collect($sent['catalogue'])->contains('product_id', $sofa->id);
+        $this->actingAs($project->customer)
+            ->postJson(route('customer.projects.design-suggestions', $project), $this->payload([
+                'style' => 'japandi',
+                'colours' => $colours,
+                'condition' => 'new',
+                'budget' => '1000_3000',
+            ]))
+            ->assertOk();
+
+        Http::assertSent(function (Request $request) use ($sentColours) {
+            $sent = $this->sentRequest($request);
+
+            return str_starts_with($sent['preferences']['style'], 'Japandi:')
+                && $sent['preferences']['colours'] === $sentColours
+                && $sent['preferences']['product_condition'] === 'new'
+                && $sent['new_furniture_budget'] === ['whole_room_budget' => 'RM1,000–RM3,000', 'already_in_room_myr' => 0, 'min_myr' => 1000, 'max_myr' => 3000];
         });
+    }
+
+    /**
+     * The request data the AI was given.
+     *
+     * @return array<string, mixed>
+     */
+    private function sentRequest(Request $request): array
+    {
+        return json_decode(Str::after($request['contents'][0]['parts'][0]['text'], "\n"), true);
     }
 
     /**
@@ -391,11 +423,10 @@ class RoomDesignSuggestionTest extends TestCase
     private function payload(array $overrides = []): array
     {
         return [
-            'style' => 'cozy_minimalist',
-            'colours' => ['cream_beige'],
-            'required_products' => [],
+            'style' => 'modern',
+            'colours' => ['no_preference'],
             'condition' => 'any',
-            'needs' => ['work_from_home'],
+            'budget' => 'no_limit',
             'room' => ['length' => 4.5, 'width' => 3.6, 'height' => 2.7],
             'pieces' => [],
             ...$overrides,

@@ -76,26 +76,7 @@ function paintFloor(context: CanvasRenderingContext2D, finish: Finish): void {
     context.fillRect(0, 0, size, size);
 
     if (finish === 'light_wood' || finish === 'dark_wood') {
-        // Six planks across 1.2 m, each split into staggered boards.
-        const plank = size / 6;
-
-        for (let row = 0; row < 6; row++) {
-            const seam = ((row * 197) % 5) * (size / 5);
-
-            for (let board = -1; board < 2; board++) {
-                const start = seam + board * size * 0.6;
-                context.fillStyle = shade(
-                    base,
-                    ((row * 7 + board * 3) % 5) - 2,
-                );
-                context.fillRect(start, row * plank, size * 0.6, plank);
-                context.fillStyle = 'rgba(0, 0, 0, 0.18)';
-                context.fillRect(start, row * plank, 1.5, plank);
-            }
-
-            context.fillStyle = 'rgba(0, 0, 0, 0.22)';
-            context.fillRect(0, row * plank, size, 2);
-        }
+        paintPlanks(context, base, size);
 
         return;
     }
@@ -127,6 +108,69 @@ function paintFloor(context: CanvasRenderingContext2D, finish: Finish): void {
             finish === 'carpet' ? 2 : 3,
         );
     }
+}
+
+/** Planks across the 1.2 m tile, each about 15 cm wide. */
+const PLANK_ROWS = 8;
+
+/**
+ * Long, narrow planks with calm colour changes and a fine grain, like a
+ * real wooden floor. Board ends are staggered from row to row, and a board
+ * that runs off one edge carries on at the other, so tiles join without a
+ * seam. A fixed seed keeps the floor the same every time it is drawn.
+ */
+function paintPlanks(
+    context: CanvasRenderingContext2D,
+    base: string,
+    size: number,
+): void {
+    const random = seededRandom(7);
+    const rowHeight = size / PLANK_ROWS;
+
+    for (let row = 0; row < PLANK_ROWS; row++) {
+        const top = row * rowHeight;
+        // Two boards per row, each 0.6 m long; the joint moves from row to row.
+        const joint = ((row * 3) % PLANK_ROWS) / PLANK_ROWS;
+
+        for (const start of [joint, joint + 0.5]) {
+            const left = (start % 1) * size;
+            const tone = shade(base, Math.round((random() - 0.5) * 3));
+
+            for (const offset of [0, -size]) {
+                context.fillStyle = tone;
+                context.fillRect(left + offset, top, size / 2, rowHeight);
+            }
+
+            // Fine grain running along the board.
+            for (let line = 0; line < 6; line++) {
+                const y = top + 2 + random() * (rowHeight - 4);
+                context.fillStyle = `rgba(0, 0, 0, ${0.025 + random() * 0.035})`;
+
+                for (const offset of [0, -size]) {
+                    context.fillRect(left + offset, y, size / 2, 1);
+                }
+            }
+
+            // The joint at the end of the board.
+            context.fillStyle = 'rgba(0, 0, 0, 0.12)';
+            context.fillRect(left, top, 1, rowHeight);
+        }
+
+        // The long gap between rows.
+        context.fillStyle = 'rgba(0, 0, 0, 0.14)';
+        context.fillRect(0, top, size, 1);
+    }
+}
+
+/** A small repeatable random number source, so textures look the same each time. */
+function seededRandom(seed: number): () => number {
+    let state = seed;
+
+    return () => {
+        state = (state * 1664525 + 1013904223) % 4294967296;
+
+        return state / 4294967296;
+    };
 }
 
 /** Lighten (positive) or darken (negative) a hex colour by small steps. */

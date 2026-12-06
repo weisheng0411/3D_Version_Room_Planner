@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers\Customer;
 
+use App\Enums\DesignBudget;
 use App\Enums\DesignColour;
-use App\Enums\DesignNeed;
 use App\Enums\DesignStyle;
 use App\Enums\RoomSource;
 use App\Http\Controllers\Controller;
@@ -39,7 +39,9 @@ class DesignProjectController extends Controller
     {
         Gate::authorize('create', DesignProject::class);
 
-        return Inertia::render('customer/projects/create');
+        return Inertia::render('customer/projects/create', [
+            'budgets' => $this->choices(DesignBudget::cases()),
+        ]);
     }
 
     public function store(StoreDesignProjectRequest $request): RedirectResponse
@@ -48,7 +50,7 @@ class DesignProjectController extends Controller
 
         $project = $request->user()->designProjects()->create(
             $isUpload
-                ? $request->safe()->only(['name', 'room_source', 'budget'])
+                ? $request->safe()->only(['name', 'room_source', 'budget', 'budget_range'])
                 : $request->safe()->except('room_model'),
         );
 
@@ -93,7 +95,7 @@ class DesignProjectController extends Controller
             'designChoices' => [
                 'styles' => $this->choices(DesignStyle::cases()),
                 'colours' => $this->choices(DesignColour::cases()),
-                'needs' => $this->choices(DesignNeed::cases()),
+                'budgets' => $this->choices(DesignBudget::cases()),
             ],
         ]);
     }
@@ -127,7 +129,7 @@ class DesignProjectController extends Controller
     /**
      * Enum cases as the value and label pairs the AI design form shows.
      *
-     * @param  array<int, DesignStyle|DesignColour|DesignNeed>  $cases
+     * @param  array<int, DesignStyle|DesignColour|DesignBudget>  $cases
      * @return array<int, array{value: string, label: string}>
      */
     private function choices(array $cases): array

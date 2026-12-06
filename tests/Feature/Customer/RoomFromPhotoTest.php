@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Customer;
 
+use App\Enums\DesignBudget;
 use App\Enums\RoomSource;
 use App\Models\DesignProject;
 use App\Models\User;
@@ -25,6 +26,7 @@ class RoomFromPhotoTest extends TestCase
         parent::setUp();
 
         Storage::fake('public');
+        Storage::fake('local');
         config([
             'services.gemini.api_key' => 'test-key',
             'services.gemini.model' => 'gemini-test',
@@ -70,7 +72,7 @@ class RoomFromPhotoTest extends TestCase
             ->post(route('customer.projects.from-photo.analyse'), $this->upload())
             ->assertSessionHasErrors('photo');
 
-        $this->assertEmpty(Storage::disk('public')->allFiles());
+        $this->assertEmpty(Storage::disk('local')->allFiles());
     }
 
     #[TestWith([429])]
@@ -101,6 +103,7 @@ class RoomFromPhotoTest extends TestCase
         $response->assertRedirect(route('customer.projects.show', $project));
         $this->assertSame($customer->id, $project->customer_id);
         $this->assertSame(RoomSource::Photo, $project->room_source);
+        $this->assertSame(DesignBudget::OneToThreeThousand, $project->budget_range);
         $this->assertSame([4.2, 3.8, 2.7], [$project->room_length_m, $project->room_width_m, $project->room_height_m]);
         $this->assertEquals([
             'wall_colour' => '#aabbcc',
@@ -110,13 +113,13 @@ class RoomFromPhotoTest extends TestCase
                 ['type' => 'door', 'wall' => 'back', 'offset' => 0.0, 'width' => 0.9, 'height' => 2.1, 'bottom' => 0.0],
             ],
         ], $project->room_style);
-        Storage::disk('public')->assertExists($project->room_photo_path);
+        Storage::disk('local')->assertExists($project->room_photo_path);
         $this->assertStringStartsWith($project->filesDirectory().'/', $project->room_photo_path);
-        $this->assertEmpty(Storage::disk('public')->files('room-photo-drafts'));
+        $this->assertEmpty(Storage::disk('local')->files('room-photo-drafts'));
 
         $this->actingAs($customer)
             ->get(route('customer.projects.from-photo.create', ['draft' => $draftId]))
-            ->assertInertia(fn (AssertableInertia $page) => $page->where('draft', null));
+            ->assertRedirect(route('customer.projects.create', ['source' => 'photo']));
     }
 
     public function test_customers_cannot_build_a_room_from_someone_elses_photo(): void
@@ -180,6 +183,7 @@ class RoomFromPhotoTest extends TestCase
         return [
             'name' => 'Bedroom',
             'photo' => UploadedFile::fake()->image('room.jpg', 640, 480),
+            'budget_range' => '1000_3000',
         ];
     }
 

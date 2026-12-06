@@ -8,11 +8,10 @@ import {
     TriangleAlert,
 } from 'lucide-react';
 import type { FormEvent } from 'react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { SiteButton } from '@/components/site/site-button';
 import { FieldError } from '@/components/site/site-field';
 import { display } from '@/components/site/site-text';
-import ModelThumbnail from '@/components/three/model-thumbnail';
 import {
     Dialog,
     DialogContent,
@@ -23,7 +22,6 @@ import type { PieceState } from '@/lib/three/editor-scene';
 import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import { designSuggestions } from '@/routes/customer/projects';
-import type { Product } from '@/types';
 
 /** One piece the AI placed, already checked and priced by the server. */
 export type SuggestedItem = {
@@ -50,6 +48,7 @@ type DesignOption = {
         existing_items: number;
         total: number;
         budget: number | null;
+        budget_label: string;
         remaining: number | null;
         is_over_budget: boolean;
     };
@@ -64,9 +63,8 @@ type Suggestions = {
 type Preferences = {
     style: string;
     colours: string[];
-    required_products: number[];
     condition: 'any' | 'new' | 'second_hand';
-    needs: string[];
+    budget: string;
 };
 
 type Choice = { value: string; label: string };
@@ -75,7 +73,7 @@ type Choice = { value: string; label: string };
 export type DesignChoices = {
     styles: Choice[];
     colours: Choice[];
-    needs: Choice[];
+    budgets: Choice[];
 };
 
 type Props = {
@@ -87,14 +85,15 @@ type Props = {
     /** What is in the room right now; the AI keeps these where they are. */
     pieces: PieceState[];
     choices: DesignChoices;
-    /** The marketplace furniture the customer can insist on. */
-    products: Product[];
+    /** The project's budget range, used until the customer picks another here. */
+    budget: string | null;
+    /** Keeps the project's budget the same as the one picked here. */
+    onBudgetChange: (budget: string) => void;
     onApply: (items: SuggestedItem[]) => void;
 };
 
-const MAX_COLOURS = 3;
-
-const MAX_PICKED_PRODUCTS = 8;
+/** Means any colour, so it is never picked together with a colour. */
+const NO_COLOUR_PREFERENCE = 'no_preference';
 
 const conditionOptions = [
     { value: 'any', label: 'New and second-hand' },
@@ -114,17 +113,23 @@ export default function AiDesignDialog({
     roomSize,
     pieces,
     choices,
-    products,
+    budget,
+    onBudgetChange,
     onApply,
 }: Props) {
     const http = useHttp<Preferences, Suggestions>({
         style: '',
-        colours: [],
-        required_products: [],
+        colours: [NO_COLOUR_PREFERENCE],
         condition: 'any',
-        needs: [],
+        budget: budget ?? 'no_limit',
     });
     const [suggestions, setSuggestions] = useState<Suggestions | null>(null);
+
+    // Follow the budget picked in the editor; it can still be changed here.
+    useEffect(() => {
+        http.setData('budget', budget ?? 'no_limit');
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [budget]);
     // AI failures come back as a validation error on a field the form does not have.
     const generationError = (http.errors as Record<string, string | undefined>)
         .generation;
@@ -177,7 +182,7 @@ export default function AiDesignDialog({
                         <DialogDescription className="max-w-2xl text-umber">
                             {suggestions
                                 ? 'Each option only uses real furniture from the marketplace. Prices come from the listings; the total is an early estimate.'
-                                : 'Tell the AI what you like. It suggests a few layouts from real marketplace furniture, keeps what is already in the room, and stays near your budget.'}
+                                : 'Choose a style, colours, condition and budget. The AI picks matching marketplace furniture and lays it out in your room. Furniture already in the room stays where it is.'}
                         </DialogDescription>
                     </div>
 
@@ -228,20 +233,21 @@ export default function AiDesignDialog({
                             />
                             <ChoiceGroup
                                 label="Colours"
-                                hint={`Up to ${MAX_COLOURS}`}
+                                hint="Pick any"
                                 choices={choices.colours}
                                 selected={http.data.colours}
                                 onToggle={(value) =>
                                     http.setData(
                                         'colours',
-                                        toggle(
-                                            http.data.colours,
-                                            value,
-                                            MAX_COLOURS,
-                                        ),
+                                        toggleColour(http.data.colours, value),
                                     )
                                 }
-                                error={http.errors.colours}
+                                error={
+                                    http.errors.colours ??
+                                    Object.entries(http.errors).find(([key]) =>
+                                        key.startsWith('colours.'),
+                                    )?.[1]
+                                }
                             />
                             <ChoiceGroup
                                 label="Furniture condition"
@@ -256,46 +262,16 @@ export default function AiDesignDialog({
                                 }
                                 error={http.errors.condition}
                             />
-                            <ProductPicker
-                                products={products.filter(
-                                    (product) =>
-                                        http.data.condition === 'any' ||
-                                        product.condition ===
-                                            http.data.condition ||
-                                        http.data.required_products.includes(
-                                            product.id,
-                                        ),
-                                )}
-                                selected={http.data.required_products}
-                                onToggle={(id) =>
-                                    http.setData(
-                                        'required_products',
-                                        toggle(
-                                            http.data.required_products,
-                                            id,
-                                            MAX_PICKED_PRODUCTS,
-                                        ),
-                                    )
-                                }
-                                error={
-                                    http.errors.required_products ??
-                                    Object.entries(http.errors).find(([key]) =>
-                                        key.startsWith('required_products.'),
-                                    )?.[1]
-                                }
-                            />
                             <ChoiceGroup
-                                label="Anything else?"
-                                hint="Optional"
-                                choices={choices.needs}
-                                selected={http.data.needs}
-                                onToggle={(value) =>
-                                    http.setData(
-                                        'needs',
-                                        toggle(http.data.needs, value),
-                                    )
-                                }
-                                error={http.errors.needs}
+                                label="Budget"
+                                hint="For the whole room, including furniture already in it"
+                                choices={choices.budgets}
+                                selected={[http.data.budget]}
+                                onToggle={(value) => {
+                                    http.setData('budget', value);
+                                    onBudgetChange(value);
+                                }}
+                                error={http.errors.budget}
                             />
                             <div className="flex flex-wrap items-center gap-4">
                                 <SiteButton
@@ -404,7 +380,7 @@ function OptionCard({
     const { cost } = option;
 
     return (
-        <article className="grid h-full content-start gap-4 rounded-[6px] border border-hairline bg-paper p-5">
+        <article className="flex h-full flex-col gap-4 rounded-[6px] border border-hairline bg-paper p-5">
             <div className="grid gap-1.5">
                 <h3 className={cn(display, 'text-2xl leading-tight')}>
                     {option.title}
@@ -418,7 +394,7 @@ function OptionCard({
 
             <dl className="grid grid-cols-2 gap-3 rounded-[4px] bg-canvas p-3 text-sm">
                 <div>
-                    <dt className="text-umber">Estimated total</dt>
+                    <dt className="text-umber">Room total</dt>
                     <dd className="font-medium tabular-nums">
                         {formatMoney(cost.total)}
                     </dd>
@@ -426,7 +402,7 @@ function OptionCard({
                 <div>
                     <dt className="text-umber">
                         {cost.remaining === null
-                            ? 'Budget'
+                            ? 'Your budget'
                             : cost.is_over_budget
                               ? 'Over budget by'
                               : 'Left in budget'}
@@ -438,7 +414,7 @@ function OptionCard({
                         )}
                     >
                         {cost.remaining === null
-                            ? 'Not set'
+                            ? cost.budget_label
                             : formatMoney(Math.abs(cost.remaining))}
                     </dd>
                 </div>
@@ -453,25 +429,13 @@ function OptionCard({
             {option.items.length > 0 ? (
                 <ul className="grid gap-2.5 text-sm">
                     {option.items.map((item, index) => (
-                        <li key={index} className="grid gap-0.5">
-                            <div className="flex justify-between gap-3">
-                                <span className="font-medium">
-                                    {item.name}
-                                    {item.condition === 'second_hand' && (
-                                        <span className="ml-1.5 text-xs font-normal text-umber">
-                                            Second-hand
-                                        </span>
-                                    )}
-                                </span>
-                                <span className="shrink-0 tabular-nums">
-                                    {formatMoney(item.price)}
-                                </span>
-                            </div>
-                            {item.reason && (
-                                <p className="text-xs text-umber">
-                                    {item.reason}
-                                </p>
-                            )}
+                        <li key={index} className="flex justify-between gap-3">
+                            <span className="min-w-0 font-medium break-words">
+                                {item.name}
+                            </span>
+                            <span className="shrink-0 tabular-nums">
+                                {formatMoney(item.price)}
+                            </span>
                         </li>
                     ))}
                 </ul>
@@ -537,6 +501,23 @@ function toggle<T>(values: T[], value: T, max = Infinity): T[] {
     return values.length >= max ? values : [...values, value];
 }
 
+/**
+ * Pick or unpick a colour. "No preference" clears the colours, a colour
+ * clears "No preference", and unpicking the last colour goes back to it.
+ */
+function toggleColour(colours: string[], value: string): string[] {
+    if (value === NO_COLOUR_PREFERENCE) {
+        return [NO_COLOUR_PREFERENCE];
+    }
+
+    const next = toggle(
+        colours.filter((colour) => colour !== NO_COLOUR_PREFERENCE),
+        value,
+    );
+
+    return next.length === 0 ? [NO_COLOUR_PREFERENCE] : next;
+}
+
 /** A row of toggle chips: one question with fixed answers. */
 function ChoiceGroup({
     label,
@@ -593,91 +574,6 @@ function ChoiceGroup({
                 })}
             </div>
             <FieldError id={`${id}-error`} message={error} />
-        </fieldset>
-    );
-}
-
-/** The marketplace furniture, to tick the pieces every design must include. */
-function ProductPicker({
-    products,
-    selected,
-    onToggle,
-    error,
-}: {
-    products: Product[];
-    selected: number[];
-    onToggle: (id: number) => void;
-    error?: string;
-}) {
-    return (
-        <fieldset
-            className="grid gap-2.5"
-            aria-describedby={error ? 'ai-products-error' : undefined}
-        >
-            <legend className="mb-2.5 flex w-full items-baseline justify-between gap-3 text-sm font-medium text-espresso">
-                Furniture you want in the room
-                <span className="text-xs font-normal text-umber">
-                    Optional, up to {MAX_PICKED_PRODUCTS}. The AI adds the rest.
-                </span>
-            </legend>
-            {products.length === 0 ? (
-                <p className="text-sm text-umber">
-                    No furniture matches this condition yet.
-                </p>
-            ) : (
-                <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
-                    {products.map((product) => {
-                        const isSelected = selected.includes(product.id);
-
-                        return (
-                            <li key={product.id} className="min-w-0">
-                                <button
-                                    type="button"
-                                    aria-pressed={isSelected}
-                                    onClick={() => onToggle(product.id)}
-                                    className="group relative grid w-full min-w-0 gap-1.5 rounded-[6px] text-left focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:outline-none"
-                                >
-                                    <ModelThumbnail
-                                        url={product.model_url}
-                                        size={{
-                                            length: product.length_m,
-                                            width: product.width_m,
-                                            height: product.height_m,
-                                        }}
-                                        alt=""
-                                        className={cn(
-                                            'aspect-square rounded-[6px] ring-inset transition-shadow',
-                                            isSelected
-                                                ? 'ring-2 ring-espresso'
-                                                : 'ring-1 ring-hairline group-hover:ring-espresso/25',
-                                        )}
-                                    />
-                                    {isSelected && (
-                                        <span className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-full bg-espresso text-paper">
-                                            <Check
-                                                className="size-3.5"
-                                                aria-hidden="true"
-                                            />
-                                        </span>
-                                    )}
-                                    <span className="grid min-w-0 gap-0.5 px-0.5">
-                                        <span className="text-[13px] leading-snug font-medium break-words text-espresso">
-                                            {product.name}
-                                        </span>
-                                        <span className="text-xs text-umber tabular-nums">
-                                            {product.category_label} ·{' '}
-                                            {formatMoney(product.price)}
-                                            {product.is_second_hand &&
-                                                ' · Second-hand'}
-                                        </span>
-                                    </span>
-                                </button>
-                            </li>
-                        );
-                    })}
-                </ul>
-            )}
-            <FieldError id="ai-products-error" message={error} />
         </fieldset>
     );
 }

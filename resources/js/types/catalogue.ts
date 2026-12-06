@@ -71,6 +71,11 @@ export type DesignProject = {
     room_style: RoomStyle | null;
     room_photo_url: string | null;
     budget: number | null;
+    /** The budget range picked from the list, such as `1000_3000`; null when none was picked. */
+    budget_range: string | null;
+    budget_range_label: string | null;
+    /** The most the range allows, or null for "RM5,000+" and "No Limit". */
+    budget_limit: number | null;
     thumbnail_url: string | null;
     status: 'empty' | 'needs_attention' | 'all_fits';
     status_label: string;

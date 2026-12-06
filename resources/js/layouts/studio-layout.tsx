@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import GuideStrip from '@/components/provider/guide-strip';
 import { Wordmark } from '@/components/site/site-nav';
+import { CUSTOMER_GUIDE_KEY } from '@/hooks/use-guide-visibility';
 import { cn } from '@/lib/utils';
 import { logout, marketplace } from '@/routes';
 import { dashboard as customerDashboard, planner } from '@/routes/customer';
@@ -213,6 +214,15 @@ export default function StudioLayout({ children }: { children: ReactNode }) {
             </header>
             {page.props.providerGuide && path !== providerDashboard().url && (
                 <GuideStrip steps={page.props.providerGuide} path={path} />
+            )}
+            {page.props.customerGuide && path !== customerDashboard().url && (
+                <GuideStrip
+                    steps={page.props.customerGuide}
+                    path={path}
+                    hereText="You’re on this step. It happens on this page."
+                    storageKey={CUSTOMER_GUIDE_KEY}
+                    testId="customer-guide-strip"
+                />
             )}
             <main className="mx-auto max-w-[90rem] px-5 py-10 sm:px-10 lg:py-14">
                 {children}

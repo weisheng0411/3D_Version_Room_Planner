@@ -3,27 +3,27 @@
 namespace App\Support;
 
 use App\Models\DesignProject;
-use Illuminate\Database\Eloquent\Collection;
+use App\Models\User;
 
 /**
  * The customer's getting-started steps, each ticked off from what they have
- * actually done in their rooms, with the page that does the step.
+ * actually done, with the page that does the step. Shared with every
+ * customer page so the guide follows them around.
  */
 class CustomerGuide
 {
     /**
-     * @param  Collection<int, DesignProject>  $projects  The customer's rooms, newest first, with items and their products.
      * @return list<array{key: string, title: string, text: string, done: bool, href: string, action: string}>
      */
-    public static function for(Collection $projects): array
+    public static function for(User $customer): array
     {
-        $latest = $projects->first();
-        $furnished = $projects->filter(fn (DesignProject $project) => $project->items->isNotEmpty());
-        $clashing = $furnished->first(fn (DesignProject $project) => $project->conflict_count > 0);
-        $budgeted = $projects->whereNotNull('budget');
-        $overBudget = $budgeted->first(fn (DesignProject $project) => $project->totalPrice() > $project->budget);
+        $projects = $customer->designProjects()
+            ->withCount('items')
+            ->latest('updated_at')
+            ->get(['id', 'customer_id', 'budget_range', 'thumbnail_path', 'updated_at']);
 
-        $open = fn (?DesignProject $project) => $project === null
+        $latest = $projects->first();
+        $inLatestRoom = fn (?DesignProject $project) => $project === null
             ? route('customer.projects.create')
             : route('customer.projects.show', $project);
 
@@ -31,34 +31,34 @@ class CustomerGuide
             [
                 'key' => 'room',
                 'title' => 'Create your room',
-                'text' => 'Type its length, width and height, or upload a 3D scan. Add a budget if you have one.',
-                'done' => $latest !== null,
+                'text' => 'Type its length, width and height, or upload a photo and let the AI read the room.',
+                'done' => $projects->isNotEmpty(),
                 'href' => route('customer.projects.create'),
-                'action' => 'Create a room',
-            ],
-            [
-                'key' => 'furnish',
-                'title' => 'Place real furniture',
-                'text' => 'Pick pieces from the catalogue in the planner. Each one is at its true size.',
-                'done' => $furnished->isNotEmpty(),
-                'href' => $open($latest),
-                'action' => 'Open the planner',
-            ],
-            [
-                'key' => 'fit',
-                'title' => 'Make everything fit',
-                'text' => 'Move or turn pieces until none overlap. The planner marks clashes in red.',
-                'done' => $furnished->contains(fn (DesignProject $project) => $project->conflict_count === 0),
-                'href' => $open($clashing ?? $furnished->first() ?? $latest),
-                'action' => 'Check the layout',
+                'action' => 'New design project',
             ],
             [
                 'key' => 'budget',
-                'title' => 'Stay on budget',
-                'text' => 'Rooms with a budget show what is left as you add pieces.',
-                'done' => $budgeted->contains(fn (DesignProject $project) => $project->items->isNotEmpty() && $project->totalPrice() <= $project->budget),
-                'href' => $budgeted->isEmpty() ? route('customer.projects.create') : $open($overBudget ?? $budgeted->first()),
-                'action' => $budgeted->isEmpty() ? 'Start a budgeted room' : 'Review the budget',
+                'title' => 'Pick your budget',
+                'text' => 'Choose a budget range in the room planner, so you see how much is left as you add pieces.',
+                'done' => $projects->whereNotNull('budget_range')->isNotEmpty(),
+                'href' => $inLatestRoom($projects->firstWhere('budget_range', null) ?? $latest),
+                'action' => 'Choose a budget',
+            ],
+            [
+                'key' => 'furniture',
+                'title' => 'Add furniture',
+                'text' => 'Add real pieces from the catalogue, or press Design with AI for three ready-made layouts.',
+                'done' => $projects->sum('items_count') > 0,
+                'href' => $inLatestRoom($latest),
+                'action' => 'Open your room',
+            ],
+            [
+                'key' => 'save',
+                'title' => 'Save your layout',
+                'text' => 'Press Save layout to keep the room. It then appears with its picture in My Design Projects.',
+                'done' => $projects->whereNotNull('thumbnail_path')->isNotEmpty(),
+                'href' => $inLatestRoom($latest),
+                'action' => 'Go to your room',
             ],
         ];
     }

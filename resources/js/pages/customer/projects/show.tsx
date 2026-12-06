@@ -1,5 +1,6 @@
 import { Head, router } from '@inertiajs/react';
 import {
+    ArrowRight,
     ChevronDown,
     Move,
     Plus,
@@ -8,6 +9,7 @@ import {
     Search,
     Sparkles,
     Trash2,
+    Undo2,
     X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -34,6 +36,7 @@ import type {
 } from '@/lib/three/editor-scene';
 import { EditorScene as EditorSceneClass } from '@/lib/three/editor-scene';
 import { cn } from '@/lib/utils';
+import { update as saveBudget } from '@/routes/customer/projects/budget';
 import { update as saveLayout } from '@/routes/customer/projects/layout';
 import type { DesignProject, Product, ProjectItem } from '@/types';
 
@@ -48,6 +51,71 @@ type Props = {
 
 /** Quick turns for the selected piece, in degrees. */
 const PRESET_ANGLES = [0, 90, 180, 270] as const;
+
+/** Contact closer than 5 mm counts as touching the wall, not passing it; positions are kept to the millimetre. */
+const WALL_TOLERANCE = 0.005;
+/** How many changes can be undone. */
+const UNDO_STEPS = 50;
+
+/** How many cheaper swaps to suggest when the room is over budget. */
+const MAX_ALTERNATIVES = 3;
+
+/** A swap may be at most this much bigger, so it still fits where the piece stands. */
+const SWAP_SIZE_TOLERANCE = 1.1;
+
+type Alternative = {
+    pieceKey: string;
+    current: Product;
+    replacement: Product;
+    saving: number;
+};
+
+/**
+ * Cheaper pieces of the same kind and about the same size for what is in
+ * the room, biggest saving first, one per product.
+ */
+function cheaperAlternatives(
+    pieces: PieceState[],
+    products: Map<number, Product>,
+    catalog: Product[],
+): Alternative[] {
+    const seen = new Set<number>();
+    const alternatives: Alternative[] = [];
+
+    for (const piece of pieces) {
+        const current = products.get(piece.productId);
+
+        if (!current || seen.has(current.id)) {
+            continue;
+        }
+
+        seen.add(current.id);
+        const replacement = catalog
+            .filter(
+                (product) =>
+                    product.model_url &&
+                    product.category === current.category &&
+                    product.price < current.price &&
+                    product.length_m <=
+                        current.length_m * SWAP_SIZE_TOLERANCE &&
+                    product.width_m <= current.width_m * SWAP_SIZE_TOLERANCE,
+            )
+            .sort((a, b) => a.price - b.price)[0];
+
+        if (replacement) {
+            alternatives.push({
+                pieceKey: piece.key,
+                current,
+                replacement,
+                saving: current.price - replacement.price,
+            });
+        }
+    }
+
+    return alternatives
+        .sort((a, b) => b.saving - a.saving)
+        .slice(0, MAX_ALTERNATIVES);
+}
 
 /** Sum of prices of the currently placed pieces. */
 function totalPrice(
@@ -113,6 +181,13 @@ export default function ShowProject({
     const [designingWithAi, setDesigningWithAi] = useState(false);
     const [dirty, setDirty] = useState(false);
     const [saving, setSaving] = useState(false);
+    // Earlier layouts, newest last, so a change can be undone in one step.
+    const history = useRef<PieceState[][]>([]);
+    const [canUndo, setCanUndo] = useState(false);
+    const piecesRef = useRef(pieces);
+    piecesRef.current = pieces;
+    // The layout when the current drag began; null when nothing is dragged.
+    const beforeDrag = useRef<PieceState[] | null>(null);
     const productsMap = useMemo(
         () =>
             new Map(
@@ -152,6 +227,13 @@ export default function ShowProject({
         const editor = new EditorSceneClass(hostRef.current, spec, {
             onSelect: setSelected,
             onChange: (key, transform, done) => {
+                beforeDrag.current ??= piecesRef.current;
+
+                if (done) {
+                    remember(beforeDrag.current);
+                    beforeDrag.current = null;
+                }
+
                 setPieces((current) =>
                     current.map((piece) =>
                         piece.key === key ? { ...piece, ...transform } : piece,
@@ -202,8 +284,18 @@ export default function ShowProject({
 
         for (const [key, piece] of scene.pieces) {
             const hit = piece.helpers.children[0];
-            const halfX = (hit.scale.x * piece.pivot.scale.x) / 2;
-            const halfZ = (hit.scale.z * piece.pivot.scale.z) / 2;
+            const length = hit.scale.x * piece.pivot.scale.x;
+            const width = hit.scale.z * piece.pivot.scale.z;
+            // The floor a turned piece covers: a piece against a side wall
+            // is turned 90°, so its depth, not its length, meets the wall.
+            const turn =
+                ((pieces.find((state) => state.key === key)?.rotation ?? 0) *
+                    Math.PI) /
+                180;
+            const cos = Math.abs(Math.cos(turn));
+            const sin = Math.abs(Math.sin(turn));
+            const halfX = (length * cos + width * sin) / 2;
+            const halfZ = (length * sin + width * cos) / 2;
             const minX = piece.pivot.position.x - halfX;
             const maxX = piece.pivot.position.x + halfX;
             const minZ = piece.pivot.position.z - halfZ;
@@ -213,12 +305,12 @@ export default function ShowProject({
                 piece.pivot.position.y + hit.scale.y * piece.pivot.scale.y;
 
             if (
-                minX < roomBounds.minX ||
-                maxX > roomBounds.maxX ||
-                minZ < roomBounds.minZ ||
-                maxZ > roomBounds.maxZ ||
-                bottom < roomBounds.floor ||
-                top > roomBounds.ceiling
+                minX < roomBounds.minX - WALL_TOLERANCE ||
+                maxX > roomBounds.maxX + WALL_TOLERANCE ||
+                minZ < roomBounds.minZ - WALL_TOLERANCE ||
+                maxZ > roomBounds.maxZ + WALL_TOLERANCE ||
+                bottom < roomBounds.floor - WALL_TOLERANCE ||
+                top > roomBounds.ceiling + WALL_TOLERANCE
             ) {
                 conflictKeys.add(key);
             }
@@ -228,8 +320,75 @@ export default function ShowProject({
     }, [scene, pieces]);
 
     const total = totalPrice(pieces, productsMap);
-    const budget = project.budget ?? 0;
-    const over = budget > 0 && total > budget;
+    const budgetLimit = project.budget_limit;
+    const over = budgetLimit !== null && total > budgetLimit;
+    const alternatives = over
+        ? cheaperAlternatives(pieces, productsMap, catalog)
+        : [];
+    const [savingBudget, setSavingBudget] = useState(false);
+
+    /** Keep a layout to go back to, before a change is made. */
+    function remember(layout: PieceState[]) {
+        history.current = [...history.current, layout].slice(-UNDO_STEPS);
+        setCanUndo(true);
+    }
+
+    /** Go back to the layout before the last change, whatever it was. */
+    function undo() {
+        const previous = history.current.pop();
+
+        if (!previous) {
+            return;
+        }
+
+        setCanUndo(history.current.length > 0);
+        setPieces(previous);
+        setSelected((current) =>
+            previous.some((piece) => piece.key === current) ? current : null,
+        );
+        setDirty(true);
+    }
+
+    /** Keep the picked budget range; the unsaved layout stays as it is. */
+    function changeBudget(budgetRange: string) {
+        setSavingBudget(true);
+        router.put(
+            saveBudget(project.id).url,
+            { budget_range: budgetRange },
+            {
+                preserveScroll: true,
+                preserveState: true,
+                only: ['project'],
+                onFinish: () => setSavingBudget(false),
+            },
+        );
+    }
+
+    /**
+     * Put a cheaper piece where another one stands. It gets a new key, so
+     * the scene loads the new model instead of keeping the old one.
+     */
+    function swapPiece(key: string, productId: number) {
+        const newKey = `new-${nextPieceId.current++}`;
+
+        remember(pieces);
+        setPieces((current) =>
+            current.map((piece) =>
+                piece.key === key
+                    ? {
+                          ...piece,
+                          key: newKey,
+                          productId,
+                          scaleX: 1,
+                          scaleY: 1,
+                          scaleZ: 1,
+                      }
+                    : piece,
+            ),
+        );
+        setSelected((current) => (current === key ? newKey : current));
+        setDirty(true);
+    }
 
     function addFromCatalog(product: Product) {
         const room = scene?.room?.bounds;
@@ -240,6 +399,7 @@ export default function ShowProject({
         }
 
         const key = `new-${nextPieceId.current++}`;
+        remember(pieces);
         setPieces((current) => {
             const occupied = current.flatMap((piece) => {
                 const size = models.get(piece.productId);
@@ -304,6 +464,8 @@ export default function ShowProject({
             return;
         }
 
+        // The whole plan is one change, so one undo takes it all away.
+        remember(pieces);
         setPieces((current) => [...current, ...added]);
         setSelected(null);
         setDirty(true);
@@ -316,6 +478,7 @@ export default function ShowProject({
     }
 
     function removePiece(key: string) {
+        remember(piecesRef.current);
         setPieces((current) => current.filter((p) => p.key !== key));
         setSelected((current) => (current === key ? null : current));
         setDirty(true);
@@ -326,6 +489,7 @@ export default function ShowProject({
             return;
         }
 
+        remember(pieces);
         setPieces((current) =>
             current.map((piece) =>
                 piece.key === selected ? { ...piece, rotation: degrees } : piece,
@@ -334,7 +498,7 @@ export default function ShowProject({
         setDirty(true);
     }
 
-    /** Save the layout. The server then returns to the project list. */
+    /** Save the layout. The editor stays open, so the customer can go on. */
     function save() {
         if (!scene || saving) {
             return;
@@ -360,6 +524,7 @@ export default function ShowProject({
             },
             {
                 preserveScroll: true,
+                preserveState: true,
                 onSuccess: () => setDirty(false),
                 onFinish: () => setSaving(false),
             },
@@ -369,6 +534,8 @@ export default function ShowProject({
     // The keyboard handler is registered once, so it reads the latest state through refs.
     const saveRef = useRef(save);
     saveRef.current = save;
+    const undoRef = useRef(undo);
+    undoRef.current = undo;
     const selectedRef = useRef(selected);
     selectedRef.current = selected;
 
@@ -382,8 +549,23 @@ export default function ShowProject({
 
         window.addEventListener('beforeunload', handleBeforeUnload);
 
-        return () =>
+        // Leaving through a link in the app does not unload the page.
+        const stopGuarding = router.on('before', (event) => {
+            const visit = event.detail.visit;
+
+            if (!dirty || visit.method !== 'get' || visit.prefetch) {
+                return;
+            }
+
+            return window.confirm(
+                'You have unsaved changes. Leave without saving them?',
+            );
+        });
+
+        return () => {
             window.removeEventListener('beforeunload', handleBeforeUnload);
+            stopGuarding();
+        };
     }, [dirty]);
 
     useEffect(() => {
@@ -391,6 +573,16 @@ export default function ShowProject({
             if ((event.metaKey || event.ctrlKey) && event.key === 's') {
                 event.preventDefault();
                 saveRef.current();
+            }
+
+            if (
+                (event.metaKey || event.ctrlKey) &&
+                !event.shiftKey &&
+                event.key.toLowerCase() === 'z' &&
+                !document.activeElement?.matches('input, textarea, select')
+            ) {
+                event.preventDefault();
+                undoRef.current();
             }
 
             if (
@@ -636,12 +828,19 @@ export default function ShowProject({
                                         : `${project.room_length_m} m × ${project.room_width_m} m · ${project.room_height_m} m`}
                                 </dd>
                             </div>
-                            <div className="flex justify-between">
-                                <dt className="text-umber">Budget</dt>
-                                <dd className="text-right font-medium tabular-nums">
-                                    {budget > 0
-                                        ? formatMoney(budget)
-                                        : 'Not set'}
+                            <div className="flex items-center justify-between gap-3">
+                                <dt className="shrink-0 text-umber">
+                                    <label htmlFor="project-budget">
+                                        Budget
+                                    </label>
+                                </dt>
+                                <dd className="w-44 min-w-0">
+                                    <BudgetSelect
+                                        value={project.budget_range ?? ''}
+                                        options={designChoices.budgets}
+                                        disabled={savingBudget}
+                                        onChange={changeBudget}
+                                    />
                                 </dd>
                             </div>
                         </dl>
@@ -755,33 +954,12 @@ export default function ShowProject({
             {/* Toolbar */}
             <footer className="sticky bottom-0 z-30 -mx-5 mt-4 border-t border-hairline bg-canvas/95 px-5 py-4 backdrop-blur-md sm:-mx-10 sm:px-10">
                 <div className="flex flex-wrap items-center justify-between gap-4">
-                    <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
-                        <div className="grid">
-                            <span className="font-mono text-[11px] tracking-[0.16em] text-umber uppercase">
-                                Total price
-                            </span>
-                            <span
-                                className={cn(
-                                    'font-serif text-3xl leading-tight tabular-nums sm:text-4xl',
-                                    over ? 'text-warning' : 'text-espresso',
-                                )}
-                                data-test="total-price"
-                            >
-                                {formatMoney(total)}
-                            </span>
-                        </div>
-                        {budget > 0 && (
-                            <span
-                                className={cn(
-                                    'text-sm font-medium tabular-nums',
-                                    over ? 'text-warning' : 'text-brand',
-                                )}
-                            >
-                                {over
-                                    ? `${formatMoney(total - budget)} over the ${formatMoney(budget)} budget`
-                                    : `${formatMoney(budget - total)} left of ${formatMoney(budget)}`}
-                            </span>
-                        )}
+                    <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                        <BudgetSummary
+                            budgetLabel={project.budget_range_label}
+                            budgetLimit={budgetLimit}
+                            total={total}
+                        />
                         {conflicts.size > 0 && (
                             <span className="inline-flex items-center gap-1.5 rounded-[4px] bg-warning/10 px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] text-warning uppercase">
                                 <X className="size-3.5" aria-hidden="true" />
@@ -798,6 +976,17 @@ export default function ShowProject({
                         )}
                         <SiteButton
                             type="button"
+                            variant="outline"
+                            onClick={undo}
+                            disabled={!canUndo}
+                            title="Undo (Ctrl+Z / ⌘Z)"
+                            data-test="undo-layout"
+                        >
+                            <Undo2 className="size-4" aria-hidden="true" />
+                            Undo
+                        </SiteButton>
+                        <SiteButton
+                            type="button"
                             variant="dark"
                             onClick={save}
                             disabled={!scene}
@@ -810,6 +999,12 @@ export default function ShowProject({
                         </SiteButton>
                     </div>
                 </div>
+                {alternatives.length > 0 && (
+                    <AlternativeList
+                        alternatives={alternatives}
+                        onSwap={swapPiece}
+                    />
+                )}
             </footer>
 
             <AiDesignDialog
@@ -819,7 +1014,8 @@ export default function ShowProject({
                 roomSize={roomSize}
                 pieces={pieces}
                 choices={designChoices}
-                products={catalog.filter((product) => product.model_url)}
+                budget={project.budget_range}
+                onBudgetChange={changeBudget}
                 onApply={applyDesign}
             />
             <ProductDetailDialog
@@ -950,5 +1146,187 @@ function CompactSelect({
                 aria-hidden="true"
             />
         </label>
+    );
+}
+
+/** The budget range picked for the project, saved as soon as it changes. */
+function BudgetSelect({
+    value,
+    options,
+    disabled,
+    onChange,
+}: {
+    value: string;
+    options: Array<{ value: string; label: string }>;
+    disabled: boolean;
+    onChange: (value: string) => void;
+}) {
+    return (
+        <div className="relative min-w-0">
+            <select
+                id="project-budget"
+                value={value}
+                disabled={disabled}
+                onChange={(event) => onChange(event.target.value)}
+                className="h-9 w-full min-w-0 appearance-none truncate rounded-[6px] border border-hairline bg-canvas pr-7 pl-2.5 text-right text-sm font-medium text-espresso focus:border-espresso/60 focus:outline-none disabled:opacity-60"
+            >
+                {value === '' && (
+                    <option value="" disabled>
+                        Choose a budget
+                    </option>
+                )}
+                {options.map((option) => (
+                    <option key={option.value} value={option.value}>
+                        {option.label}
+                    </option>
+                ))}
+            </select>
+            <ChevronDown
+                className="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-umber/70"
+                aria-hidden="true"
+            />
+        </div>
+    );
+}
+
+/**
+ * Your budget and the current total side by side, with a bar showing how
+ * much of the budget the room uses.
+ */
+function BudgetSummary({
+    budgetLabel,
+    budgetLimit,
+    total,
+}: {
+    budgetLabel: string | null;
+    budgetLimit: number | null;
+    total: number;
+}) {
+    const isOver = budgetLimit !== null && total > budgetLimit;
+    const used =
+        budgetLimit === null || budgetLimit === 0
+            ? 0
+            : Math.min(1, total / budgetLimit);
+
+    return (
+        <div className="grid min-w-[16rem] gap-2">
+            <dl className="grid grid-cols-2 gap-x-8">
+                <div className="grid">
+                    <dt className="font-mono text-[11px] tracking-[0.16em] text-umber uppercase">
+                        Your budget
+                    </dt>
+                    <dd className="font-serif text-2xl leading-tight tabular-nums">
+                        {budgetLabel ?? 'Not set'}
+                    </dd>
+                </div>
+                <div className="grid">
+                    <dt className="font-mono text-[11px] tracking-[0.16em] text-umber uppercase">
+                        Current total
+                    </dt>
+                    <dd
+                        className={cn(
+                            'font-serif text-2xl leading-tight tabular-nums',
+                            isOver ? 'text-warning' : 'text-espresso',
+                        )}
+                        data-test="total-price"
+                    >
+                        {formatMoney(total)}
+                    </dd>
+                </div>
+            </dl>
+            {budgetLimit !== null && (
+                <div className="grid gap-1">
+                    <div
+                        className="h-1.5 overflow-hidden rounded-full bg-espresso/10"
+                        role="progressbar"
+                        aria-label="Budget used"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={Math.round(used * 100)}
+                    >
+                        <div
+                            className={cn(
+                                'h-full rounded-full transition-[width] duration-300',
+                                isOver ? 'bg-warning' : 'bg-brand',
+                            )}
+                            style={{ width: `${used * 100}%` }}
+                        />
+                    </div>
+                    <span
+                        className={cn(
+                            'text-xs font-medium tabular-nums',
+                            isOver ? 'text-warning' : 'text-umber',
+                        )}
+                    >
+                        {isOver
+                            ? `${formatMoney(total - budgetLimit)} over budget`
+                            : `${formatMoney(budgetLimit - total)} left`}
+                    </span>
+                </div>
+            )}
+        </div>
+    );
+}
+
+/** Cheaper pieces of the same kind that bring the room back towards its budget. */
+function AlternativeList({
+    alternatives,
+    onSwap,
+}: {
+    alternatives: Alternative[];
+    onSwap: (pieceKey: string, productId: number) => void;
+}) {
+    return (
+        <section
+            aria-label="Cheaper alternatives"
+            className="mt-3 grid gap-2 border-t border-hairline pt-3"
+        >
+            <h2 className="font-mono text-[11px] tracking-[0.16em] text-umber uppercase">
+                Recommended alternatives to save money
+            </h2>
+            <ul className="flex gap-2 overflow-x-auto pb-1">
+                {alternatives.map((alternative) => (
+                    <li
+                        key={alternative.pieceKey}
+                        className="flex min-w-[18rem] shrink-0 items-center gap-3 rounded-[6px] border border-hairline bg-paper px-3 py-2 text-sm"
+                    >
+                        <span className="grid min-w-0 flex-1 gap-0.5">
+                            <span className="flex min-w-0 items-center gap-1.5">
+                                <span className="truncate text-umber line-through">
+                                    {alternative.current.name}
+                                </span>
+                                <ArrowRight
+                                    className="size-3.5 shrink-0 text-umber"
+                                    aria-hidden="true"
+                                />
+                                <span className="truncate font-medium">
+                                    {alternative.replacement.name}
+                                </span>
+                            </span>
+                            <span className="text-xs text-umber tabular-nums">
+                                {formatMoney(alternative.replacement.price)} ·
+                                save{' '}
+                                <span className="font-medium text-brand">
+                                    {formatMoney(alternative.saving)}
+                                </span>
+                            </span>
+                        </span>
+                        <SiteButton
+                            type="button"
+                            variant="light"
+                            scale="md"
+                            onClick={() =>
+                                onSwap(
+                                    alternative.pieceKey,
+                                    alternative.replacement.id,
+                                )
+                            }
+                        >
+                            Swap
+                        </SiteButton>
+                    </li>
+                ))}
+            </ul>
+        </section>
     );
 }

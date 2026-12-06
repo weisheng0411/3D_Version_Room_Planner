@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Customer\DashboardController as CustomerDashboardController;
+use App\Http\Controllers\Customer\DesignProjectBudgetController;
 use App\Http\Controllers\Customer\DesignProjectController;
 use App\Http\Controllers\Customer\ProjectDuplicateController;
 use App\Http\Controllers\Customer\ProjectItemController;
@@ -10,6 +11,7 @@ use App\Http\Controllers\Customer\RoomFromPhotoController;
 use App\Http\Controllers\Customer\RoomPlannerController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\MarketplaceController;
+use App\Http\Controllers\PrivateMediaController;
 use App\Http\Controllers\Provider\DashboardController as ProviderDashboardController;
 use App\Http\Controllers\Provider\ModelGenerationController;
 use App\Http\Controllers\Provider\ProductController;
@@ -23,6 +25,8 @@ Route::inertia('/', 'welcome')->name('home');
 Route::inertia('budget-preview', 'budget/preview')->name('budget.preview');
 
 Route::middleware(['auth'])->group(function () {
+    Route::get('private-media/{path}', PrivateMediaController::class)->where('path', '.+')->name('private-media');
+
     Route::get('dashboard', DashboardController::class)->name('dashboard');
     Route::get('marketplace', MarketplaceController::class)->name('marketplace');
 
@@ -36,6 +40,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('projects/from-photo', [RoomFromPhotoController::class, 'store'])->name('projects.from-photo.store');
         Route::resource('projects', DesignProjectController::class)->except('edit');
         Route::post('projects/{project}/duplicate', ProjectDuplicateController::class)->name('projects.duplicate');
+        Route::put('projects/{project}/budget', [DesignProjectBudgetController::class, 'update'])->name('projects.budget.update');
         Route::put('projects/{project}/layout', [ProjectLayoutController::class, 'update'])->name('projects.layout.update');
         Route::post('projects/{project}/items', [ProjectItemController::class, 'store'])->name('projects.items.store');
         Route::post('projects/{project}/design-suggestions', RoomDesignSuggestionController::class)

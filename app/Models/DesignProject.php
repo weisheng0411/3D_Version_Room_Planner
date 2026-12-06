@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\DesignBudget;
 use App\Enums\ProjectStatus;
 use App\Enums\RoomSource;
 use App\Support\PublicMedia;
@@ -29,6 +30,7 @@ use Illuminate\Support\Str;
  * @property float|null $room_width_m
  * @property float|null $room_height_m
  * @property float|null $budget
+ * @property DesignBudget|null $budget_range
  * @property string|null $thumbnail_path
  * @property string|null $room_photo_path
  * @property array{wall_colour: string, floor: string, openings: list<array{type: string, wall: string, offset: float, width: float, height: float, bottom: float}>}|null $room_style
@@ -37,7 +39,7 @@ use Illuminate\Support\Str;
  * @property Carbon|null $updated_at
  */
 #[Fillable([
-    'name', 'room_source', 'room_length_m', 'room_width_m', 'room_height_m', 'budget', 'room_style',
+    'name', 'room_source', 'room_length_m', 'room_width_m', 'room_height_m', 'budget', 'budget_range', 'room_style',
 ])]
 class DesignProject extends Model
 {
@@ -57,6 +59,7 @@ class DesignProject extends Model
             'room_width_m' => 'float',
             'room_height_m' => 'float',
             'budget' => 'float',
+            'budget_range' => DesignBudget::class,
             'room_style' => 'array',
             'conflict_count' => 'integer',
         ];

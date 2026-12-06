@@ -2,14 +2,14 @@
 
 namespace App\Http\Requests\Customer;
 
+use App\Enums\DesignBudget;
 use App\Enums\DesignColour;
-use App\Enums\DesignNeed;
 use App\Enums\DesignStyle;
-use App\Enums\ProductStatus;
 use App\Models\DesignProject;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class SuggestRoomDesignRequest extends FormRequest
 {
@@ -19,9 +19,10 @@ class SuggestRoomDesignRequest extends FormRequest
     }
 
     /**
-     * The customer's wishes, the room size the editor measured (needed for
-     * uploaded rooms, which have no typed dimensions), and the pieces already
-     * placed, which the AI must keep where they are.
+     * The customer's filters (style, colours, condition, budget), the room
+     * size the editor measured (needed for uploaded rooms, which have no
+     * typed dimensions), and the pieces already placed, which the AI must
+     * keep where they are.
      *
      * @return array<string, ValidationRule|array<mixed>|string>
      */
@@ -29,17 +30,10 @@ class SuggestRoomDesignRequest extends FormRequest
     {
         return [
             'style' => ['nullable', Rule::enum(DesignStyle::class)],
-            'colours' => ['present', 'array', 'max:3'],
+            'colours' => ['present', 'array'],
             'colours.*' => ['distinct', Rule::enum(DesignColour::class)],
-            'required_products' => ['present', 'array', 'max:8'],
-            'required_products.*' => [
-                'integer',
-                'distinct',
-                Rule::exists('products', 'id')->where('status', ProductStatus::Published->value)->whereNotNull('model_path'),
-            ],
             'condition' => ['required', 'string', 'in:any,new,second_hand'],
-            'needs' => ['present', 'array'],
-            'needs.*' => ['distinct', Rule::enum(DesignNeed::class)],
+            'budget' => ['required', Rule::enum(DesignBudget::class)],
             'room.length' => ['required', 'numeric', 'between:0.5,100'],
             'room.width' => ['required', 'numeric', 'between:0.5,100'],
             'room.height' => ['required', 'numeric', 'between:1,20'],
@@ -50,6 +44,24 @@ class SuggestRoomDesignRequest extends FormRequest
             'pieces.*.rotation' => ['required', 'numeric', 'between:-360,360'],
             'pieces.*.scale_x' => ['required', 'numeric', 'between:0.1,10'],
             'pieces.*.scale_z' => ['required', 'numeric', 'between:0.1,10'],
+        ];
+    }
+
+    /**
+     * "No preference" means any colour, so it cannot be picked with a colour.
+     *
+     * @return array<int, callable(Validator): void>
+     */
+    public function after(): array
+    {
+        return [
+            function (Validator $validator) {
+                $colours = (array) $this->input('colours', []);
+
+                if (count($colours) > 1 && in_array(DesignColour::NoPreference->value, $colours, true)) {
+                    $validator->errors()->add('colours', 'Choose colours or “No Preference”, not both.');
+                }
+            },
         ];
     }
 
@@ -71,18 +83,22 @@ class SuggestRoomDesignRequest extends FormRequest
     }
 
     /**
-     * The customer's choices, as words the AI understands.
+     * The customer's choices, as words the AI understands. No colours means any colour.
      *
-     * @return array{style: ?string, colours: array<int, string>, required_products: array<int, int>, condition: string, needs: array<int, string>}
+     * @return array{style: ?string, colours: array<int, string>, condition: string, budget: DesignBudget}
      */
     public function preferences(): array
     {
         return [
-            'style' => $this->enum('style', DesignStyle::class)?->label(),
-            'colours' => array_map(fn (string $value) => DesignColour::from($value)->label(), $this->validated('colours')),
-            'required_products' => array_map(intval(...), $this->validated('required_products')),
+            'style' => $this->enum('style', DesignStyle::class)?->brief(),
+            'colours' => collect($this->validated('colours'))
+                ->map(fn (string $value) => DesignColour::from($value))
+                ->reject(fn (DesignColour $colour) => $colour === DesignColour::NoPreference)
+                ->map(fn (DesignColour $colour) => $colour->label())
+                ->values()
+                ->all(),
             'condition' => $this->validated('condition'),
-            'needs' => array_map(fn (string $value) => DesignNeed::from($value)->label(), $this->validated('needs')),
+            'budget' => DesignBudget::from($this->validated('budget')),
         ];
     }
 

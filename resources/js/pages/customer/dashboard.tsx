@@ -18,6 +18,7 @@ import EmptyState from '@/components/studio/empty-state';
 import ProjectCard, { ProjectPicture } from '@/components/studio/project-card';
 import ProjectStatusBadge from '@/components/studio/project-status-badge';
 import ModelThumbnail from '@/components/three/model-thumbnail';
+import { CUSTOMER_GUIDE_KEY } from '@/hooks/use-guide-visibility';
 import { greeting } from '@/lib/greeting';
 import { formatMoney } from '@/lib/money';
 import { timeAgo } from '@/lib/time';
@@ -26,12 +27,10 @@ import { marketplace } from '@/routes';
 import { create as roomFromPhoto } from '@/routes/customer/projects/from-photo';
 import { create, index, show } from '@/routes/customer/projects';
 import type { DesignProject, Product } from '@/types';
-import type { GuideStep } from '@/types/guide';
 
 type Props = {
     projectCount: number;
     stats: { pieces: number; planned: number; needsAttention: number };
-    guide: GuideStep[];
     recentProjects: DesignProject[];
     newArrivals: Product[];
 };
@@ -50,6 +49,11 @@ function PanelLabel({ id, children }: { id: string; children: string }) {
             {children}
         </h2>
     );
+}
+
+/** The most a room may cost: its budget range's ceiling, or an older typed budget. */
+function budgetOf(project: DesignProject): number | null {
+    return project.budget_limit ?? project.budget;
 }
 
 /** Spent against budget: terracotta while it fits, red once it is over. */
@@ -117,22 +121,22 @@ const QUICK_STARTS: {
 export default function CustomerDashboard({
     projectCount,
     stats,
-    guide,
     recentProjects,
     newArrivals,
 }: Props) {
-    const { auth } = usePage().props;
+    const { auth, customerGuide } = usePage().props;
     const firstName = auth.user.name.split(' ')[0];
     const latest = recentProjects[0] ?? null;
+    const latestBudget = latest ? budgetOf(latest) : null;
     const budgeted = recentProjects.filter(
-        (project) => project.budget !== null,
+        (project) => budgetOf(project) !== null,
     );
     const budgetedSpent = budgeted.reduce(
         (sum, project) => sum + project.total_price,
         0,
     );
     const budgetedTotal = budgeted.reduce(
-        (sum, project) => sum + (project.budget ?? 0),
+        (sum, project) => sum + (budgetOf(project) ?? 0),
         0,
     );
 
@@ -245,21 +249,21 @@ export default function CustomerDashboard({
                                     </span>
                                 </div>
                             </Link>
-                            {latest.budget !== null && (
+                            {latestBudget !== null && (
                                 <div className="grid gap-2">
                                     <div className="flex justify-between text-xs text-paper/60 tabular-nums">
                                         <span>
-                                            {latest.total_price > latest.budget
-                                                ? `${formatMoney(latest.total_price - latest.budget)} over budget`
-                                                : `${formatMoney(latest.budget - latest.total_price)} left`}
+                                            {latest.total_price > latestBudget
+                                                ? `${formatMoney(latest.total_price - latestBudget)} over budget`
+                                                : `${formatMoney(latestBudget - latest.total_price)} left`}
                                         </span>
                                         <span>
-                                            of {formatMoney(latest.budget)}
+                                            of {formatMoney(latestBudget)}
                                         </span>
                                     </div>
                                     <BudgetBar
                                         spent={latest.total_price}
-                                        budget={latest.budget}
+                                        budget={latestBudget}
                                         tone="dark"
                                     />
                                 </div>
@@ -276,12 +280,15 @@ export default function CustomerDashboard({
                     )}
                 </section>
 
-                <GettingStarted
-                    steps={guide}
-                    guide="customer"
-                    heading="Your first room in four steps"
-                    doneText="Your room is furnished, everything fits and it’s on budget."
-                />
+                {customerGuide && (
+                    <GettingStarted
+                        steps={customerGuide}
+                        heading="Your first room in four steps"
+                        doneText="Your room is planned and saved. Start another, or keep refining it."
+                        storageKey={CUSTOMER_GUIDE_KEY}
+                        testId="customer-guide"
+                    />
+                )}
 
                 <dl className="grid grid-cols-2 overflow-hidden rounded-[6px] border border-hairline bg-paper lg:grid-cols-4">
                     {tiles.map((tile, index) => (
@@ -341,7 +348,7 @@ export default function CustomerDashboard({
                         ) : (
                             <ul className="grid gap-5">
                                 {budgeted.map((project) => {
-                                    const budget = project.budget ?? 0;
+                                    const budget = budgetOf(project) ?? 0;
                                     const isOver = project.total_price > budget;
 
                                     return (
@@ -486,7 +493,7 @@ export default function CustomerDashboard({
                         <EmptyState
                             icon={Ruler}
                             title="No rooms yet"
-                            text="A project is one room: typed from its measurements, or uploaded as a 3D model."
+                            text="A project is one room: typed from its measurements, or built from a photo."
                             action={
                                 <SiteLink href={create()} variant="dark">
                                     <Plus

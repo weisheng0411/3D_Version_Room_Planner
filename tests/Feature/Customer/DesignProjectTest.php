@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Customer;
 
+use App\Enums\DesignBudget;
 use App\Enums\RoomSource;
 use App\Models\DesignProject;
 use App\Models\Product;
@@ -23,6 +24,7 @@ class DesignProjectTest extends TestCase
         parent::setUp();
 
         Storage::fake('public');
+        Storage::fake('local');
     }
 
     public function test_customers_can_create_a_room_from_dimensions(): void
@@ -35,6 +37,7 @@ class DesignProjectTest extends TestCase
             'room_length_m' => '4.8',
             'room_width_m' => '3.6',
             'room_height_m' => '2.7',
+            'budget_range' => '3000_5000',
         ]);
 
         $project = DesignProject::sole();
@@ -43,6 +46,7 @@ class DesignProjectTest extends TestCase
         $this->assertSame(RoomSource::Dimensions, $project->room_source);
         $this->assertSame(4.8, $project->room_length_m);
         $this->assertNull($project->budget);
+        $this->assertSame(DesignBudget::ThreeToFiveThousand, $project->budget_range);
         $this->assertNull($project->room_model_path);
     }
 
@@ -75,7 +79,7 @@ class DesignProjectTest extends TestCase
         $this->assertSame(RoomSource::Upload, $project->room_source);
         $this->assertNull($project->room_length_m);
         $this->assertStringEndsWith('.glb', $project->room_model_path);
-        Storage::disk('public')->assertExists($project->room_model_path);
+        Storage::disk('local')->assertExists($project->room_model_path);
     }
 
     public function test_an_uploaded_room_must_be_a_gltf_model(): void
@@ -155,6 +159,7 @@ class DesignProjectTest extends TestCase
         $this->actingAs($stranger)->delete(route('customer.projects.destroy', $project))->assertForbidden();
         $this->actingAs($stranger)->post(route('customer.projects.duplicate', $project))->assertForbidden();
         $this->actingAs($stranger)->put(route('customer.projects.layout.update', $project), ['items' => [], 'conflict_count' => 0])->assertForbidden();
+        $this->actingAs($stranger)->put(route('customer.projects.budget.update', $project), ['budget_range' => 'no_limit'])->assertForbidden();
 
         $this->assertModelExists($project);
         $this->assertSame('Theirs', $project->fresh()->name);
@@ -172,10 +177,40 @@ class DesignProjectTest extends TestCase
         $this->assertSame('Guest bedroom', $project->fresh()->name);
     }
 
+    public function test_customers_can_pick_a_budget_range_in_the_editor(): void
+    {
+        $project = DesignProject::factory()->create();
+
+        $this->actingAs($project->customer)
+            ->from(route('customer.projects.show', $project))
+            ->put(route('customer.projects.budget.update', $project), ['budget_range' => '1000_3000'])
+            ->assertRedirect(route('customer.projects.show', $project));
+
+        $this->assertSame(DesignBudget::OneToThreeThousand, $project->fresh()->budget_range);
+
+        $this->actingAs($project->customer)
+            ->get(route('customer.projects.show', $project))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('project.budget_range', '1000_3000')
+                ->where('project.budget_range_label', 'RM1,000–RM3,000')
+                ->where('project.budget_limit', 3000));
+    }
+
+    public function test_only_the_offered_budget_ranges_are_accepted(): void
+    {
+        $project = DesignProject::factory()->create();
+
+        $this->actingAs($project->customer)
+            ->put(route('customer.projects.budget.update', $project), ['budget_range' => '2500'])
+            ->assertSessionHasErrors('budget_range');
+
+        $this->assertNull($project->fresh()->budget_range);
+    }
+
     public function test_duplicating_copies_the_room_and_pieces_independently(): void
     {
         $project = DesignProject::factory()->uploadedRoom()->create(['name' => 'Office']);
-        Storage::disk('public')->put($project->room_model_path, 'glb');
+        Storage::disk('local')->put($project->room_model_path, 'glb');
         ProjectItem::factory()->for($project, 'project')->count(2)->create();
 
         $this->actingAs($project->customer)->post(route('customer.projects.duplicate', $project));
@@ -185,7 +220,7 @@ class DesignProjectTest extends TestCase
         $this->assertSame($project->customer_id, $copy->customer_id);
         $this->assertCount(2, $copy->items);
         $this->assertNotSame($project->room_model_path, $copy->room_model_path);
-        Storage::disk('public')->assertExists($copy->room_model_path);
+        Storage::disk('local')->assertExists($copy->room_model_path);
 
         $copy->items()->delete();
         $this->assertCount(2, $project->fresh()->items);
@@ -194,14 +229,14 @@ class DesignProjectTest extends TestCase
     public function test_deleting_a_project_removes_its_files(): void
     {
         $project = DesignProject::factory()->uploadedRoom()->create();
-        Storage::disk('public')->put($project->room_model_path, 'glb');
+        Storage::disk('local')->put($project->room_model_path, 'glb');
 
         $this->actingAs($project->customer)
             ->delete(route('customer.projects.destroy', $project))
             ->assertRedirect(route('customer.projects.index'));
 
         $this->assertModelMissing($project);
-        Storage::disk('public')->assertMissing($project->room_model_path);
+        Storage::disk('local')->assertMissing($project->room_model_path);
     }
 
     public function test_saving_the_layout_replaces_pieces_and_keeps_a_snapshot(): void
@@ -221,14 +256,14 @@ class DesignProjectTest extends TestCase
                 'thumbnail' => 'data:image/png;base64,'.base64_encode(UploadedFile::fake()->image('room.png', 8, 6)->getContent()),
             ])
             ->assertSessionHasNoErrors()
-            ->assertRedirect(route('customer.projects.index'));
+            ->assertRedirect(route('customer.projects.show', $project));
 
         $project->refresh()->load('items.product');
         $this->assertCount(2, $project->items);
         $this->assertSame(3300.0, $project->totalPrice());
         $this->assertSame(1.2, $project->items->firstWhere('product_id', $sofa->id)->scale_x);
         $this->assertSame(1, $project->conflict_count);
-        Storage::disk('public')->assertExists($project->thumbnail_path);
+        Storage::disk('local')->assertExists($project->thumbnail_path);
     }
 
     public function test_resizing_a_piece_does_not_change_its_price(): void

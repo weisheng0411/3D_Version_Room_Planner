@@ -7,7 +7,6 @@ use App\Http\Resources\DesignProjectResource;
 use App\Http\Resources\ProductResource;
 use App\Models\DesignProject;
 use App\Models\Product;
-use App\Support\CustomerGuide;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -34,10 +33,9 @@ class DashboardController extends Controller
                 'planned' => round((float) $projects->sum(fn (DesignProject $project) => $project->totalPrice()), 2),
                 'needsAttention' => $projects
                     ->filter(fn (DesignProject $project) => $project->conflict_count > 0
-                        || ($project->budget !== null && $project->totalPrice() > $project->budget))
+                        || $this->isOverBudget($project))
                     ->count(),
             ],
-            'guide' => CustomerGuide::for($projects),
             'recentProjects' => DesignProjectResource::collection(
                 $projects->take(self::RECENT_PROJECTS),
             )->resolve(),
@@ -45,5 +43,15 @@ class DashboardController extends Controller
                 Product::query()->published()->latest()->limit(self::NEW_ARRIVALS)->get(),
             )->resolve(),
         ]);
+    }
+
+    /**
+     * Whether the room costs more than its budget range allows, or than an older typed budget.
+     */
+    private function isOverBudget(DesignProject $project): bool
+    {
+        $limit = $project->budget_range?->maximum() ?? $project->budget;
+
+        return $limit !== null && $project->totalPrice() > $limit;
     }
 }

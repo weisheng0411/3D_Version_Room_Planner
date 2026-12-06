@@ -1,21 +1,18 @@
-import { Head, Link, useForm } from '@inertiajs/react';
-import { ArrowLeft, Box, FileCheck2, Ruler, X } from 'lucide-react';
+import { Head, Link, useForm, usePage } from '@inertiajs/react';
+import { ArrowLeft, Camera, Ruler, Sparkles } from 'lucide-react';
 import type { FormEvent } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import FileDrop from '@/components/provider/file-drop';
 import { SiteButton } from '@/components/site/site-button';
-import { TextField } from '@/components/site/site-field';
+import { SelectField, TextField } from '@/components/site/site-field';
 import PageHeader from '@/components/studio/page-header';
 import RoomThumbnail from '@/components/studio/room-thumbnail';
-import UploadProgress, { megabytes } from '@/components/studio/upload-progress';
-import ModelViewer from '@/components/three/model-viewer';
-import type { placeRoom } from '@/lib/three/fit-model';
-import { forgetModel } from '@/lib/three/load-model';
 import { cn } from '@/lib/utils';
 import { dashboard } from '@/routes/customer';
 import { store } from '@/routes/customer/projects';
+import { analyse } from '@/routes/customer/projects/from-photo';
 
-type Source = 'dimensions' | 'upload';
+type Source = 'dimensions' | 'photo';
 
 type CreateProjectData = {
     name: string;
@@ -23,8 +20,12 @@ type CreateProjectData = {
     room_length_m: string;
     room_width_m: string;
     room_height_m: string;
-    room_model: File | null;
-    budget: string;
+    photo: File | null;
+    budget_range: string;
+};
+
+type Props = {
+    budgets: Array<{ value: string; label: string }>;
 };
 
 const sources = [
@@ -35,95 +36,81 @@ const sources = [
         text: 'Type the length, width and ceiling height. The planner builds the floor, walls and a metre grid.',
     },
     {
-        value: 'upload',
-        icon: Box,
-        title: 'Upload Existing 3D Room Model',
-        text: 'Use a .glb or .gltf of your real room. It is kept exactly as modelled.',
+        value: 'photo',
+        icon: Camera,
+        title: 'Create Room from a Photo',
+        text: 'Upload a photo of your room. The AI reads its size, wall colour, floor, windows and doors, and you check them.',
     },
 ] as const;
 
-export default function CreateProject() {
+export default function CreateProject({ budgets }: Props) {
+    const { url } = usePage();
+    const startsFromPhoto =
+        new URLSearchParams(url.split('?')[1] ?? '').get('source') === 'photo';
     const form = useForm<CreateProjectData>({
         name: '',
-        room_source: 'dimensions',
+        room_source: startsFromPhoto ? 'photo' : 'dimensions',
         room_length_m: '4.5',
         room_width_m: '3.6',
         room_height_m: '2.7',
-        room_model: null,
-        budget: '',
+        photo: null,
+        budget_range: '',
     });
-    const [room, setRoom] = useState<ReturnType<typeof placeRoom> | null>(null);
-    const [previewError, setPreviewError] = useState<string | null>(null);
 
-    const isUpload = form.data.room_source === 'upload';
+    const isPhoto = form.data.room_source === 'photo';
     const length = Number(form.data.room_length_m);
     const width = Number(form.data.room_width_m);
     const canPreview = length >= 1 && width >= 1 && length <= 30 && width <= 30;
 
-    const localUrl = useMemo(
-        () =>
-            form.data.room_model
-                ? URL.createObjectURL(form.data.room_model)
-                : null,
-        [form.data.room_model],
+    const photoUrl = useMemo(
+        () => (form.data.photo ? URL.createObjectURL(form.data.photo) : null),
+        [form.data.photo],
     );
 
     useEffect(
         () => () => {
-            if (localUrl) {
-                URL.revokeObjectURL(localUrl);
-                forgetModel(localUrl);
+            if (photoUrl) {
+                URL.revokeObjectURL(photoUrl);
             }
         },
-        [localUrl],
+        [photoUrl],
     );
 
-    function chooseRoom(files: File[]) {
-        const file = files[0];
+    function choosePhoto(files: File[]) {
+        const photo = files[0];
 
-        if (!file) {
-            return;
+        if (photo) {
+            form.clearErrors('photo');
+            form.setData('photo', photo);
         }
-
-        const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
-
-        if (!['glb', 'gltf'].includes(extension)) {
-            form.setError(
-                'room_model',
-                'Only .glb or .gltf files can be uploaded. Export the room as glTF 2.0 and try again.',
-            );
-
-            return;
-        }
-
-        form.clearErrors('room_model');
-        setPreviewError(null);
-        setRoom(null);
-        form.setData('room_model', file);
     }
 
+    /**
+     * A room from dimensions is created straight away. A photo is read by
+     * the AI first; the customer then checks the room before it is made.
+     */
     function submit(event: FormEvent) {
         event.preventDefault();
 
-        if (isUpload && previewError) {
-            form.setError(
-                'room_model',
-                'This room model could not be opened. Choose another file.',
-            );
+        if (isPhoto) {
+            form.transform((data) => ({
+                name: data.name,
+                photo: data.photo,
+                budget_range: data.budget_range || null,
+            }));
+            form.post(analyse.url());
 
             return;
         }
 
-        form.transform((data) =>
-            data.room_source === 'upload'
-                ? {
-                      name: data.name,
-                      room_source: data.room_source,
-                      room_model: data.room_model,
-                      budget: data.budget,
-                  }
-                : { ...data, room_model: null },
-        );
+        form.transform((data) => ({
+            name: data.name,
+            room_source: data.room_source,
+            room_length_m: data.room_length_m,
+            room_width_m: data.room_width_m,
+            room_height_m: data.room_height_m,
+            budget_range: data.budget_range || null,
+        }));
         form.post(store().url);
     }
 
@@ -218,54 +205,19 @@ export default function CreateProject() {
                             required
                         />
 
-                        {isUpload ? (
+                        {isPhoto ? (
                             <FileDrop
                                 label={
-                                    form.data.room_model
-                                        ? 'Choose a different room model'
-                                        : 'Drop your room’s .glb or .gltf file, or browse'
+                                    form.data.photo
+                                        ? 'Choose a different photo'
+                                        : 'Drop a photo of your room, or browse'
                                 }
-                                hint="glTF 2.0 · metres or centimetres · .gltf with embedded data"
-                                accept=".glb,.gltf,model/gltf-binary,model/gltf+json"
+                                hint="JPG, PNG or WebP · up to 10 MB"
+                                accept="image/jpeg,image/png,image/webp"
                                 disabled={form.processing}
-                                error={form.errors.room_model}
-                                onFiles={chooseRoom}
-                            >
-                                {form.data.room_model && (
-                                    <p className="flex items-center gap-2 rounded-[6px] bg-brand/[0.08] px-4 py-3 text-sm text-brand-strong">
-                                        <FileCheck2
-                                            className="size-4 shrink-0"
-                                            aria-hidden="true"
-                                        />
-                                        <span className="truncate">
-                                            {form.data.room_model.name}
-                                        </span>
-                                        <span className="ml-auto shrink-0 tabular-nums">
-                                            {megabytes(
-                                                form.data.room_model.size,
-                                            )}
-                                        </span>
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                form.setData(
-                                                    'room_model',
-                                                    null,
-                                                );
-                                                setRoom(null);
-                                                setPreviewError(null);
-                                            }}
-                                            aria-label="Remove chosen room model"
-                                            className="grid size-7 place-items-center rounded-[4px] hover:bg-brand/10"
-                                        >
-                                            <X
-                                                className="size-4"
-                                                aria-hidden="true"
-                                            />
-                                        </button>
-                                    </p>
-                                )}
-                            </FileDrop>
+                                error={form.errors.photo}
+                                onFiles={choosePhoto}
+                            />
                         ) : (
                             <fieldset className="grid gap-3">
                                 <legend className="mb-2 text-sm font-medium">
@@ -301,44 +253,36 @@ export default function CreateProject() {
                             </fieldset>
                         )}
 
-                        <TextField
-                            id="budget"
-                            label="Budget (RM)"
-                            aside={
-                                <span className="text-xs text-umber">
-                                    Optional
-                                </span>
-                            }
-                            type="number"
-                            inputMode="decimal"
-                            min={0}
-                            step="0.01"
-                            value={form.data.budget}
+                        <SelectField
+                            id="budget_range"
+                            label="Budget"
+                            value={form.data.budget_range}
                             onChange={(event) =>
-                                form.setData('budget', event.target.value)
+                                form.setData('budget_range', event.target.value)
                             }
-                            error={form.errors.budget}
-                            placeholder="5000"
+                            options={budgets}
+                            placeholder="Choose a budget (optional)"
+                            error={form.errors.budget_range}
                         />
-
-                        {form.progress && (
-                            <UploadProgress
-                                percentage={form.progress.percentage ?? 0}
-                                bytes={form.data.room_model?.size ?? 0}
-                            />
-                        )}
 
                         <SiteButton
                             type="submit"
                             scale="lg"
                             isLoading={form.processing}
                             loadingLabel={
-                                form.progress ? 'Uploading…' : 'Creating…'
+                                isPhoto ? 'Reading your photo…' : 'Creating…'
                             }
+                            disabled={isPhoto && !form.data.photo}
                             className="w-full sm:w-fit"
                             data-test="create-project-button"
                         >
-                            Create project
+                            {isPhoto && (
+                                <Sparkles
+                                    className="size-4"
+                                    aria-hidden="true"
+                                />
+                            )}
+                            {isPhoto ? 'Read my photo' : 'Create project'}
                         </SiteButton>
                     </div>
 
@@ -346,24 +290,21 @@ export default function CreateProject() {
                         aria-label="Preview"
                         className="grid content-start gap-4 lg:col-span-5 lg:col-start-8"
                     >
-                        {isUpload ? (
-                            localUrl ? (
-                                <ModelViewer
-                                    url={localUrl}
-                                    asRoom
-                                    onRoom={setRoom}
-                                    onError={setPreviewError}
-                                    className="aspect-[4/3] w-full"
+                        {isPhoto ? (
+                            photoUrl ? (
+                                <img
+                                    src={photoUrl}
+                                    alt="Your room photo"
+                                    className="aspect-[4/3] w-full rounded-[6px] object-cover ring-1 ring-hairline"
                                 />
                             ) : (
                                 <div className="grid aspect-[4/3] place-items-center rounded-[6px] border border-dashed border-espresso/25 bg-paper p-6 text-center text-sm text-umber">
                                     <span className="grid justify-items-center gap-2">
-                                        <Box
+                                        <Camera
                                             className="size-6"
                                             aria-hidden="true"
                                         />
-                                        Your room appears here so you can look
-                                        around it before creating the project.
+                                        Your photo appears here.
                                     </span>
                                 </div>
                             )
@@ -382,15 +323,28 @@ export default function CreateProject() {
                                 )}
                             </div>
                         )}
-                        <p className="text-sm text-umber tabular-nums">
-                            {isUpload
-                                ? room
-                                    ? `Measured ${room.size.length.toFixed(2)} × ${room.size.width.toFixed(2)} m, ${room.size.height.toFixed(2)} m high${room.convertedFromCentimetres ? ' (converted from centimetres)' : ''}.`
-                                    : 'The room keeps its own shape, walls and materials.'
-                                : canPreview
-                                  ? `Floor ${(length * width).toFixed(1)} m² · top-down plan, 1 m grid`
-                                  : '–'}
-                        </p>
+                        {isPhoto ? (
+                            <ul className="grid gap-1 text-sm text-umber">
+                                <li>
+                                    • Stand in a doorway or corner, facing the
+                                    far wall.
+                                </li>
+                                <li>
+                                    • Show the floor, both side walls and the
+                                    ceiling line.
+                                </li>
+                                <li>
+                                    • Use daylight, so wall colours come out
+                                    true.
+                                </li>
+                            </ul>
+                        ) : (
+                            <p className="text-sm text-umber tabular-nums">
+                                {canPreview
+                                    ? `Floor ${(length * width).toFixed(1)} m² · top-down plan, 1 m grid`
+                                    : '–'}
+                            </p>
+                        )}
                     </aside>
                 </form>
             </div>
