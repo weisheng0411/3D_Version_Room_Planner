@@ -142,7 +142,7 @@ class ProductController extends Controller
     /**
      * Choices for the category and condition selects.
      *
-     * @return array{categories: list<array{value: string, label: string}>, conditions: list<array{value: string, label: string}>, hi3dUrl: string}
+     * @return array{categories: list<array{value: string, label: string}>, conditions: list<array{value: string, label: string}>}
      */
     private function formOptions(): array
     {
@@ -155,7 +155,6 @@ class ProductController extends Controller
                 fn (ProductCondition $condition) => ['value' => $condition->value, 'label' => $condition->label()],
                 ProductCondition::cases(),
             ),
-            'hi3dUrl' => config('services.hi3d.url'),
         ];
     }
 }

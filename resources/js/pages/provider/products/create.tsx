@@ -15,8 +15,8 @@ const NEEDS = [
     },
     {
         icon: Box,
-        title: 'Its 3D model, as .glb or .gltf',
-        text: 'No model yet? You can make one with Hi3D.',
+        title: 'A photo of it, or its 3D model',
+        text: 'Gemini turns one photo into a simple 3D model for you.',
     },
     {
         icon: Ruler,
@@ -28,14 +28,9 @@ const NEEDS = [
 type Props = {
     categories: Option[];
     conditions: Option[];
-    hi3dUrl: string;
 };
 
-export default function CreateProduct({
-    categories,
-    conditions,
-    hi3dUrl,
-}: Props) {
+export default function CreateProduct({ categories, conditions }: Props) {
     return (
         <>
             <Head title="Add a product" />
@@ -98,11 +93,7 @@ export default function CreateProduct({
                         </ul>
                     </aside>
                 </header>
-                <ProductForm
-                    categories={categories}
-                    conditions={conditions}
-                    hi3dUrl={hi3dUrl}
-                />
+                <ProductForm categories={categories} conditions={conditions} />
             </div>
         </>
     );

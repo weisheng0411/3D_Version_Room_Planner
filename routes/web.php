@@ -14,6 +14,7 @@ use App\Http\Controllers\MarketplaceController;
 use App\Http\Controllers\PrivateMediaController;
 use App\Http\Controllers\Provider\DashboardController as ProviderDashboardController;
 use App\Http\Controllers\Provider\ProductController;
+use App\Http\Controllers\Provider\ProductPhotoAnalysisController;
 use App\Http\Controllers\Provider\ProductPublicationController;
 use App\Http\Controllers\PublicMediaController;
 use Illuminate\Support\Facades\Route;
@@ -54,6 +55,11 @@ Route::middleware(['auth'])->group(function () {
             ->name('products.publication.store');
         Route::delete('products/{product}/publication', [ProductPublicationController::class, 'destroy'])
             ->name('products.publication.destroy');
+
+        // Gemini: a product photo becomes a simple 3D model of the piece
+        Route::post('product-photo-analyses', ProductPhotoAnalysisController::class)
+            ->middleware('throttle:10,1')
+            ->name('product-photo-analyses.store');
     });
 });
 
