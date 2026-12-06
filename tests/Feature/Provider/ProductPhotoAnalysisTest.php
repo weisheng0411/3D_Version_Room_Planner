@@ -25,7 +25,7 @@ class ProductPhotoAnalysisTest extends TestCase
         ]);
     }
 
-    public function test_customers_cannot_have_product_photos_read(): void
+    public function test_customers_cannot_make_product_models_from_photos(): void
     {
         Http::preventStrayRequests();
 
@@ -34,36 +34,44 @@ class ProductPhotoAnalysisTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_the_ai_drafts_the_listing_from_the_photo(): void
+    public function test_the_ai_reads_the_photo_as_parts_of_a_3d_model(): void
     {
         $this->fakeGemini($this->reading());
 
         $this->actingAs(User::factory()->provider()->create())
             ->postJson(route('provider.product-photo-analyses.store'), $this->upload())
             ->assertOk()
-            ->assertExactJson(['details' => [
-                'name' => 'Oak armchair',
-                'category' => 'chair',
-                'description' => 'A solid oak armchair with a cream linen seat cushion.',
-                'length_m' => 0.72,
-                'width_m' => 0.8,
-                'height_m' => 0.86,
+            ->assertExactJson(['parts' => [
+                ['shape' => 'box', 'x' => 0, 'y' => 0.42, 'z' => 0, 'width' => 0.6, 'height' => 0.08, 'depth' => 0.55, 'colour' => '#c8b89c'],
+                ['shape' => 'cylinder', 'x' => -0.26, 'y' => 0, 'z' => 0.23, 'width' => 0.04, 'height' => 0.42, 'depth' => 0.04, 'colour' => '#7a5232'],
             ]]);
 
         Http::assertSent(fn (Request $request) => $request['contents'][0]['parts'][0]['inline_data']['mime_type'] === 'image/jpeg');
     }
 
-    public function test_unknown_types_and_impossible_sizes_are_kept_in_range(): void
+    public function test_odd_parts_are_kept_in_range(): void
     {
-        $this->fakeGemini([...$this->reading(), 'category' => 'spaceship', 'length_m' => 40, 'height_m' => -1, 'width_m' => 'big']);
+        $this->fakeGemini(['is_furniture' => true, 'parts' => [
+            ['shape' => 'pyramid', 'x' => 40, 'y' => -2, 'z' => 'front', 'width' => 0, 'height' => 9, 'depth' => 0.5, 'colour' => 'brown'],
+            'not a part',
+        ]]);
 
         $this->actingAs(User::factory()->provider()->create())
             ->postJson(route('provider.product-photo-analyses.store'), $this->upload())
             ->assertOk()
-            ->assertJsonPath('details.category', 'decor')
-            ->assertJsonPath('details.length_m', 5)
-            ->assertJsonPath('details.width_m', 0.6)
-            ->assertJsonPath('details.height_m', 0.05);
+            ->assertExactJson(['parts' => [
+                ['shape' => 'box', 'x' => 5, 'y' => 0, 'z' => 0, 'width' => 0.005, 'height' => 5, 'depth' => 0.5, 'colour' => '#8a7a68'],
+            ]]);
+    }
+
+    public function test_a_reading_with_no_parts_asks_for_a_clearer_photo(): void
+    {
+        $this->fakeGemini(['is_furniture' => true, 'parts' => []]);
+
+        $this->actingAs(User::factory()->provider()->create())
+            ->postJson(route('provider.product-photo-analyses.store'), $this->upload())
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['image' => 'The AI could not make out the shape of this piece.']);
     }
 
     public function test_a_photo_that_is_not_furniture_is_turned_away(): void
@@ -111,12 +119,10 @@ class ProductPhotoAnalysisTest extends TestCase
     {
         return [
             'is_furniture' => true,
-            'name' => 'Oak armchair',
-            'category' => 'chair',
-            'description' => 'A solid oak armchair with a cream linen seat cushion.',
-            'length_m' => 0.72,
-            'width_m' => 0.8,
-            'height_m' => 0.857,
+            'parts' => [
+                ['shape' => 'box', 'x' => 0, 'y' => 0.42, 'z' => 0, 'width' => 0.6, 'height' => 0.08, 'depth' => 0.55, 'colour' => '#C8B89C'],
+                ['shape' => 'cylinder', 'x' => -0.26, 'y' => 0, 'z' => 0.23, 'width' => 0.04, 'height' => 0.42, 'depth' => 0.04, 'colour' => '#7a5232'],
+            ],
         ];
     }
 

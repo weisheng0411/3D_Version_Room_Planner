@@ -12,9 +12,9 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Read a product photo with the AI and answer with a drafted listing for
- * the form to offer. Nothing is saved: the provider checks the details
- * and saves the product as usual.
+ * Read a product photo with the AI and answer with the piece's shape as
+ * simple parts, which the product form builds into a 3D model. Nothing
+ * is saved here: the model is uploaded when the provider saves the form.
  */
 class ProductPhotoAnalysisController extends Controller
 {
@@ -43,6 +43,6 @@ class ProductPhotoAnalysisController extends Controller
             throw ValidationException::withMessages(['image' => 'This does not look like a piece of furniture. Try a photo of one piece on a plain background.']);
         }
 
-        return response()->json(['details' => collect($analysis)->except('is_furniture')]);
+        return response()->json(['parts' => $analysis['parts']]);
     }
 }

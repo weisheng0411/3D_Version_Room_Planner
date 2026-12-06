@@ -8,7 +8,7 @@ export type ModelSize = {
     /** The file was authored in centimetres or millimetres and converted. */
     convertedFrom: 'cm' | 'mm' | null;
     /**
-     * Its longest side is exactly 1 m. AI generators (Modly among them)
+     * Its longest side is exactly 1 m. AI generators
      * usually scale models this way, so the shape is right but not the size.
      */
     looksNormalised: boolean;

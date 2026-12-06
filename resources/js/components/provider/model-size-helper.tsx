@@ -134,8 +134,8 @@ export default function ModelSizeHelper({
                         className="mt-0.5 size-4 shrink-0"
                         aria-hidden="true"
                     />
-                    Its longest side is exactly 1 m, which is how AI tools like
-                    Modly scale their models. The shape is right; enter one real
+                    Its longest side is exactly 1 m, which is how many AI tools
+                    scale their models. The shape is right; enter one real
                     measurement below and the other two follow.
                 </p>
             )}

@@ -16,7 +16,6 @@ import FormStepper, {
 } from '@/components/provider/form-stepper';
 import type { FormStep } from '@/components/provider/form-stepper';
 import ModelFromPhoto from '@/components/provider/model-from-photo';
-import type { PhotoDetails } from '@/components/provider/photo-details';
 import ModelSizeHelper from '@/components/provider/model-size-helper';
 import StepBadge from '@/components/provider/step-badge';
 import { SiteButton } from '@/components/site/site-button';
@@ -114,10 +113,12 @@ export default function ProductForm({
     const [isDrawingThumbnail, setIsDrawingThumbnail] = useState(false);
     /** Which save button was pressed, so only that one shows it is working. */
     const [intent, setIntent] = useState<'save' | 'publish'>('save');
-    /** Whether the model comes from a Modly photo or an uploaded file. */
+    /** Whether the model is made from a photo by Gemini or an uploaded file. */
     const [modelSource, setModelSource] = useState<'photo' | 'file'>(
         product?.model_url ? 'file' : 'photo',
     );
+    /** The chosen model was made from a photo, so its size is only a guess. */
+    const [isModelFromPhoto, setIsModelFromPhoto] = useState(false);
     /** Fields marked red because publishing needs them. */
     const flagged = useRef(new Set<keyof ProductFormData>());
 
@@ -164,49 +165,18 @@ export default function ProductForm({
     }
 
     /**
-     * A model Modly made from a photo: used like an uploaded file, and the
+     * A model Gemini made from a photo: used like an uploaded file, and the
      * photo becomes the product photo when there is none yet.
      */
     function useGeneratedModel(model: File, photo: File) {
-        chooseModel([model]);
+        chooseModel([model], true);
 
         if (!form.data.photo && !product?.photo_url) {
             form.setData((data) => ({ ...data, photo }));
         }
     }
 
-    /**
-     * Gemini's draft of the listing, read from the same photo: fills in the
-     * details and size, and the photo becomes the product photo if needed.
-     */
-    function useDetailsFromPhoto(details: PhotoDetails, photo: File) {
-        const filled = {
-            name: details.name,
-            category: details.category,
-            description: details.description,
-            length_m: details.length_m.toFixed(2),
-            width_m: details.width_m.toFixed(2),
-            height_m: details.height_m.toFixed(2),
-        };
-        const fields = Object.entries(filled)
-            .filter(([, value]) => value !== '')
-            .map(([field]) => field as keyof ProductFormData);
-
-        form.setData((data) => ({
-            ...data,
-            ...Object.fromEntries(
-                fields.map((field) => [
-                    field,
-                    filled[field as keyof typeof filled],
-                ]),
-            ),
-            photo: data.photo ?? (product?.photo_url ? null : photo),
-        }));
-        form.clearErrors(...fields);
-        fields.forEach((field) => flagged.current.delete(field));
-    }
-
-    function chooseModel(files: File[]) {
+    function chooseModel(files: File[], fromPhoto = false) {
         const file = files[0];
 
         if (!file) {
@@ -227,6 +197,7 @@ export default function ProductForm({
         form.clearErrors('model');
         setPreviewError(null);
         form.setData('model', file);
+        setIsModelFromPhoto(fromPhoto);
     }
 
     /**
@@ -311,7 +282,7 @@ export default function ProductForm({
         {
             key: 'model',
             label: '3D model',
-            hint: 'Make it from a photo with Modly, or upload a .glb or .gltf file, on the right.',
+            hint: 'Make it from a photo with Gemini, or upload a .glb or .gltf file, on the right.',
             target: 'model-heading',
             done: previewUrl !== null && !previewError,
         },
@@ -708,19 +679,29 @@ export default function ProductForm({
                             The 3D model is scaled to this size in every
                             customer’s room.
                         </p>
-                        {previewUrl && !previewError && (
-                            <ModelSizeHelper
-                                modelUrl={previewUrl}
-                                statedSize={statedSize}
-                                onApply={(size) =>
-                                    form.setData((data) => ({
-                                        ...data,
-                                        length_m: size.length.toFixed(2),
-                                        width_m: size.width.toFixed(2),
-                                        height_m: size.height.toFixed(2),
-                                    }))
-                                }
-                            />
+                        {isModelFromPhoto && form.data.model ? (
+                            <p className="rounded-[6px] bg-paper px-4 py-3 text-sm text-umber ring-1 ring-hairline">
+                                A photo can’t be measured, so the model made
+                                from it is only the right shape. Measure the
+                                real piece and type its size above; the model is
+                                stretched to fit it.
+                            </p>
+                        ) : (
+                            previewUrl &&
+                            !previewError && (
+                                <ModelSizeHelper
+                                    modelUrl={previewUrl}
+                                    statedSize={statedSize}
+                                    onApply={(size) =>
+                                        form.setData((data) => ({
+                                            ...data,
+                                            length_m: size.length.toFixed(2),
+                                            width_m: size.width.toFixed(2),
+                                            height_m: size.height.toFixed(2),
+                                        }))
+                                    }
+                                />
+                            )
                         )}
                     </fieldset>
                 </section>
@@ -808,7 +789,7 @@ export default function ProductForm({
                         </div>
                         <p className="text-xs text-umber">
                             {modelSource === 'photo'
-                                ? 'No 3D model? Modly turns one photo of the piece into one, and Gemini drafts its details.'
+                                ? 'No 3D model? Gemini turns one photo of the piece into a simple one.'
                                 : 'Already have one? Upload it as .glb, or .gltf with embedded data.'}
                         </p>
                     </div>
@@ -817,8 +798,6 @@ export default function ProductForm({
                         <ModelFromPhoto
                             disabled={form.processing}
                             onModel={useGeneratedModel}
-                            categories={categories}
-                            onDetails={useDetailsFromPhoto}
                         />
                     </div>
 
@@ -854,7 +833,7 @@ export default function ProductForm({
                             accept=".glb,.gltf,model/gltf-binary,model/gltf+json"
                             disabled={form.processing}
                             error={form.errors.model}
-                            onFiles={chooseModel}
+                            onFiles={(files) => chooseModel(files)}
                         >
                             {form.data.model && (
                                 <p className="flex items-center gap-2 rounded-[6px] bg-brand/[0.08] px-4 py-3 text-sm text-brand-strong">

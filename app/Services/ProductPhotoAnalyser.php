@@ -2,22 +2,29 @@
 
 namespace App\Services;
 
-use App\Enums\ProductCategory;
 use App\Exceptions\AiServiceException;
-use Illuminate\Support\Str;
 
 /**
- * Reads a photo of one piece of furniture with the AI and drafts its
- * listing: a name, its type, a short description and roughly how big it
- * is. A photo cannot be measured exactly, so the provider always checks
- * the result before saving.
+ * Reads a photo of one piece of furniture with the AI and describes its
+ * shape as simple parts (a seat, a back, four legs…), each a box or a
+ * cylinder with a colour. The product form builds a 3D model from those
+ * parts, the same way a customer's room is built from a photo. The model
+ * is then scaled to the real size the provider types, so the AI's sizes
+ * only need to be right in proportion.
  */
 class ProductPhotoAnalyser
 {
+    /** At most this many parts, to keep the model light. */
+    public const int MAX_PARTS = 40;
+
+    public const array SHAPES = ['box', 'cylinder'];
+
+    private const string FALLBACK_COLOUR = '#8a7a68';
+
     public function __construct(protected GeminiService $gemini) {}
 
     /**
-     * @return array{is_furniture: bool, name: string, category: string, description: string, length_m: float, width_m: float, height_m: float}
+     * @return array{is_furniture: bool, parts: list<array{shape: string, x: float, y: float, z: float, width: float, height: float, depth: float, colour: string}>}
      *
      * @throws AiServiceException
      */
@@ -25,40 +32,52 @@ class ProductPhotoAnalyser
     {
         $answer = $this->gemini->generateJson(
             $this->systemInstruction(),
-            'Draft the listing for the piece in this photo.',
+            'Describe the shape of the piece in this photo as parts.',
             $this->schema(),
             [['mime_type' => $mimeType, 'data' => $photo]],
         );
 
-        $category = ProductCategory::tryFrom((string) ($answer['category'] ?? '')) ?? ProductCategory::Decor;
+        $parts = collect(is_array($answer['parts'] ?? null) ? $answer['parts'] : [])
+            ->filter(fn ($part) => is_array($part))
+            ->map(fn (array $part) => [
+                'shape' => in_array($part['shape'] ?? null, self::SHAPES, true) ? $part['shape'] : 'box',
+                'x' => $this->between($part['x'] ?? null, -5.0, 5.0, 0.0),
+                'y' => $this->between($part['y'] ?? null, 0.0, 5.0, 0.0),
+                'z' => $this->between($part['z'] ?? null, -5.0, 5.0, 0.0),
+                'width' => $this->between($part['width'] ?? null, 0.005, 5.0, 0.1),
+                'height' => $this->between($part['height'] ?? null, 0.005, 5.0, 0.1),
+                'depth' => $this->between($part['depth'] ?? null, 0.005, 5.0, 0.1),
+                'colour' => $this->colour($part['colour'] ?? null),
+            ])
+            ->take(self::MAX_PARTS)
+            ->values()
+            ->all();
 
-        return [
-            'is_furniture' => (bool) ($answer['is_furniture'] ?? true),
-            'name' => Str::limit($this->text($answer['name'] ?? null), 120, ''),
-            'category' => $category->value,
-            'description' => Str::limit($this->text($answer['description'] ?? null), 2000, ''),
-            'length_m' => $this->size($answer['length_m'] ?? null, 0.6),
-            'width_m' => $this->size($answer['width_m'] ?? null, 0.6),
-            'height_m' => $this->size($answer['height_m'] ?? null, 0.8),
-        ];
+        $isFurniture = (bool) ($answer['is_furniture'] ?? true);
+
+        if ($isFurniture && $parts === []) {
+            throw new AiServiceException('The AI could not make out the shape of this piece. Try a clearer photo of the whole piece on a plain background.');
+        }
+
+        return ['is_furniture' => $isFurniture, 'parts' => $parts];
     }
 
     protected function systemInstruction(): string
     {
         return <<<'TEXT'
-        You help a furniture seller in Malaysia list one piece on a marketplace where customers place it, at its real size, in a 3D copy of their room. Look at the photo and draft the listing.
+        You turn a photo of one piece of furniture into a simple 3D model for a room planner. Describe the piece as a set of parts, each a box or an upright cylinder, so that together they look like the piece: for example a chair is a seat box, a back box and four thin leg boxes or cylinders; a table is a top and legs; a sofa is a base, a back, two arms and seat cushions; a lamp is a base, a pole and a shade.
 
-        name: a short, plain product name of 2 to 5 words, such as "Oak dining chair" or "Grey three-seater sofa". No brand unless a logo is clearly visible. No marketing words.
-        category: the closest type of piece.
-        description: 2 to 4 plain sentences a customer can trust. Say what it is, its materials, colour and finish, and anything useful such as how many seats or drawers. Only describe what you can see; do not invent dimensions, prices, warranties or care instructions.
+        Coordinates, in metres, seen from the front of the piece:
+        - x: left (-) to right (+), with 0 at the centre of the piece.
+        - z: back (-) to front (+), with 0 at the centre of the piece.
+        - y: height of the part's BOTTOM above the floor; the lowest parts have y = 0.
+        - width (along x), depth (along z) and height (along y): the part's size. For a cylinder, width is its diameter and depth is ignored.
+        Make the proportions match the photo. Exact sizes do not matter: the seller enters the real size and the model is scaled to it.
 
-        Size, in metres, of the piece itself:
-        - length_m: side to side, the widest dimension seen from the front.
-        - width_m: front to back (depth).
-        - height_m: floor to the top.
-        Estimate from typical sizes: a dining chair seat is about 0.45 m high and the chair about 0.85 m tall, a dining table about 0.75 m high, a three-seater sofa about 2.0 m long and 0.9 m deep, a single bed 0.9 by 1.9 m, a queen bed 1.5 by 1.9 m, a desk about 0.75 m high. The seller checks and corrects your numbers.
+        Include every part you can see, and the ones hidden behind that the piece must have (such as the back legs), up to 40 parts. Parts may touch or overlap slightly, but none should float.
+        colour: the part's main colour as a hex code such as #a0784f, as it looks in even daylight.
 
-        If the photo does not show a piece of furniture, lighting or home decor, set is_furniture to false.
+        If the photo does not show a piece of furniture, lighting or home decor, set is_furniture to false and leave parts empty.
         TEXT;
     }
 
@@ -71,29 +90,37 @@ class ProductPhotoAnalyser
             'type' => 'object',
             'properties' => [
                 'is_furniture' => ['type' => 'boolean'],
-                'name' => ['type' => 'string'],
-                'category' => ['type' => 'string', 'enum' => array_column(ProductCategory::cases(), 'value')],
-                'description' => ['type' => 'string'],
-                'length_m' => ['type' => 'number'],
-                'width_m' => ['type' => 'number'],
-                'height_m' => ['type' => 'number'],
+                'parts' => [
+                    'type' => 'array',
+                    'items' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'shape' => ['type' => 'string', 'enum' => self::SHAPES],
+                            'x' => ['type' => 'number'],
+                            'y' => ['type' => 'number'],
+                            'z' => ['type' => 'number'],
+                            'width' => ['type' => 'number'],
+                            'height' => ['type' => 'number'],
+                            'depth' => ['type' => 'number'],
+                            'colour' => ['type' => 'string', 'description' => 'Hex colour such as #a0784f.'],
+                        ],
+                        'required' => ['shape', 'x', 'y', 'z', 'width', 'height', 'depth', 'colour'],
+                    ],
+                ],
             ],
-            'required' => ['is_furniture', 'name', 'category', 'description', 'length_m', 'width_m', 'height_m'],
+            'required' => ['is_furniture', 'parts'],
         ];
     }
 
-    private function text(mixed $value): string
+    private function between(mixed $value, float $min, float $max, float $fallback): float
     {
-        return is_string($value) ? trim($value) : '';
+        return round(is_numeric($value) ? max($min, min($max, (float) $value)) : $fallback, 3);
     }
 
-    /**
-     * A size in metres kept to what a real piece could be, rounded to the centimetre.
-     */
-    private function size(mixed $value, float $fallback): float
+    private function colour(mixed $value): string
     {
-        $metres = is_numeric($value) ? (float) $value : $fallback;
-
-        return round(max(0.05, min(5.0, $metres)), 2);
+        return is_string($value) && preg_match('/^#[0-9a-f]{6}$/i', trim($value)) === 1
+            ? strtolower(trim($value))
+            : self::FALLBACK_COLOUR;
     }
 }
