@@ -30,6 +30,7 @@ class RoomFromPhotoTest extends TestCase
         config([
             'services.gemini.api_key' => 'test-key',
             'services.gemini.model' => 'gemini-test',
+            'services.gemini.photo_models' => ['gemini-test'],
         ]);
     }
 
@@ -44,7 +45,8 @@ class RoomFromPhotoTest extends TestCase
         $response->assertRedirect(route('customer.projects.from-photo.create', ['draft' => $draftId]));
 
         Http::assertSent(fn (Request $request) => $request['contents'][0]['parts'][0]['inline_data']['mime_type'] === 'image/jpeg'
-            && $request['contents'][0]['parts'][0]['inline_data']['data'] !== '');
+            && $request['contents'][0]['parts'][0]['inline_data']['data'] !== ''
+            && $request['generationConfig']['temperature'] === 0);
 
         $this->actingAs($customer)
             ->get(route('customer.projects.from-photo.create', ['draft' => $draftId]))
@@ -90,6 +92,36 @@ class RoomFromPhotoTest extends TestCase
         $this->actingAs(User::factory()->create())
             ->post(route('customer.projects.from-photo.analyse'), $this->upload())
             ->assertSessionHasErrors(['photo' => 'The AI service is busy or the free quota is used up. Please try again in a minute.']);
+    }
+
+    public function test_a_busy_model_hands_the_photo_to_the_next_one(): void
+    {
+        Http::preventStrayRequests();
+        config(['services.gemini.photo_models' => ['gemini-busy', 'gemini-test']]);
+        Http::fake([
+            'generativelanguage.googleapis.com/v1beta/models/gemini-busy:generateContent' => Http::response([], 503),
+            self::GEMINI_URL => Http::response(['candidates' => [['content' => ['parts' => [['text' => json_encode($this->reading())]]]]]]),
+        ]);
+
+        $this->actingAs(User::factory()->create())
+            ->post(route('customer.projects.from-photo.analyse'), $this->upload())
+            ->assertSessionHasNoErrors()
+            ->assertRedirectContains('draft=');
+
+        Http::assertSentCount(2);
+    }
+
+    public function test_a_rejected_api_key_is_not_tried_on_the_next_model(): void
+    {
+        Http::preventStrayRequests();
+        config(['services.gemini.photo_models' => ['gemini-test', 'gemini-other']]);
+        Http::fake([self::GEMINI_URL => Http::response([], 403)]);
+
+        $this->actingAs(User::factory()->create())
+            ->post(route('customer.projects.from-photo.analyse'), $this->upload())
+            ->assertSessionHasErrors(['photo' => 'The AI service rejected the API key. Check GEMINI_API_KEY in the .env file.']);
+
+        Http::assertSentCount(1);
     }
 
     public function test_the_confirmed_room_becomes_a_project_with_its_photo_and_look(): void

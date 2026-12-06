@@ -30,6 +30,8 @@ class RoomPhotoAnalyser
             'Describe the room in this photo.',
             $this->schema(),
             [['mime_type' => $mimeType, 'data' => $photo]],
+            config('services.gemini.photo_models'),
+            steady: true,
         );
 
         $length = $this->between($answer['length_m'] ?? null, 1.5, 15.0, 4.0);

@@ -43,6 +43,9 @@ return [
     'gemini' => [
         'api_key' => env('GEMINI_API_KEY'),
         'model' => env('GEMINI_MODEL', 'gemini-flash-lite-latest'),
+        // Reading a room photo: the light model answers fast and, held
+        // steady, the same way each time; the next answers when it is busy.
+        'photo_models' => explode(',', env('GEMINI_PHOTO_MODELS', 'gemini-flash-lite-latest,gemini-flash-latest')),
         'base_url' => env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta'),
         'timeout' => (int) env('GEMINI_TIMEOUT', 60),
     ],
